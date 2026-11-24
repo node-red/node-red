@@ -18,6 +18,9 @@ var should = require("should");
 var sinon = require("sinon");
 
 var passport = require("passport");
+var express = require("express");
+var request = require("supertest");
+var util = require("util");
 
 var NR_TEST_UTILS = require("nr-test-utils");
 
@@ -25,6 +28,7 @@ var auth = NR_TEST_UTILS.require("@node-red/editor-api/lib/auth");
 var Users = NR_TEST_UTILS.require("@node-red/editor-api/lib/auth/users");
 var Tokens = NR_TEST_UTILS.require("@node-red/editor-api/lib/auth/tokens");
 var Permissions = NR_TEST_UTILS.require("@node-red/editor-api/lib/auth/permissions");
+var log = NR_TEST_UTILS.require("@node-red/util").log;
 
 describe("api/auth/index",function() {
 
@@ -210,6 +214,36 @@ describe("api/auth/index",function() {
                 }
             },function() {
                 done(new Error("hasPermission unexpected passed"))
+            });
+        });
+    });
+    describe("genericStrategy", function() {
+        var auditLog;
+        beforeEach(function() {
+            auditLog = sinon.stub(log,"audit");
+        });
+        afterEach(function() {
+            auditLog.restore();
+        });
+        it("includes the request when logging a strategy error", function() {
+            function ErroringStrategy() {
+                passport.Strategy.call(this);
+                this.name = "test-erroring-strategy";
+            }
+            util.inherits(ErroringStrategy, passport.Strategy);
+            ErroringStrategy.prototype.authenticate = function() {
+                this.error(new Error("strategy-error"));
+            };
+            auth.init({httpAdminRoot:"/",adminAuth:{type:"strategy"}},{});
+            var app = express();
+            app.set("trust proxy", true);
+            auth.genericStrategy(app,{name:"test-erroring-strategy",strategy:ErroringStrategy,options:{}});
+            return request(app).get("/auth/strategy/callback").set("X-Forwarded-For","1.2.3.4").expect(302).then(function() {
+                var call = auditLog.getCalls().find(function(c) { return c.args[0].event === "auth.login.fail.oauth"; });
+                should.exist(call);
+                call.args[0].should.have.property("error","Error: strategy-error");
+                should.exist(call.args[1]);
+                call.args[1].should.have.property("ip","1.2.3.4");
             });
         });
     });

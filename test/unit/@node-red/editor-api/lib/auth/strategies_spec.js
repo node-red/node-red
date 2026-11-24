@@ -23,6 +23,7 @@ var strategies = NR_TEST_UTILS.require("@node-red/editor-api/lib/auth/strategies
 var Users = NR_TEST_UTILS.require("@node-red/editor-api/lib/auth/users");
 var Tokens = NR_TEST_UTILS.require("@node-red/editor-api/lib/auth/tokens");
 var Clients = NR_TEST_UTILS.require("@node-red/editor-api/lib/auth/clients");
+var log = NR_TEST_UTILS.require("@node-red/util").log;
 
 describe("api/auth/strategies", function() {
     describe("Password Token Exchange", function() {
@@ -149,6 +150,88 @@ describe("api/auth/strategies", function() {
         });
     });
 
+    describe("Audit logging", function() {
+        var auditLog;
+        var stubs;
+        beforeEach(function() {
+            auditLog = sinon.stub(log,"audit");
+            stubs = [];
+        });
+        afterEach(function() {
+            auditLog.restore();
+            stubs.forEach(function(stub) { stub.restore(); });
+        });
+        function exchange(username,password) {
+            return new Promise(function(resolve) {
+                strategies.passwordTokenExchange({id:"node-red-admin"},username,password,"*",{},{ip:"1.2.3.4"},function(err,token) {
+                    resolve();
+                });
+            });
+        }
+        it('Includes the client ip for failed credentials',function() {
+            stubs.push(sinon.stub(Users,"authenticate").resolves(null));
+            return exchange("audit-user1","badpassword").then(function() {
+                auditLog.calledOnce.should.be.true();
+                auditLog.firstCall.args[0].should.have.property("event","auth.login.fail.credentials");
+                auditLog.firstCall.args[0].should.have.property("ip","1.2.3.4");
+            });
+        });
+        it('Includes the client ip for insufficient permissions',function() {
+            stubs.push(sinon.stub(Users,"authenticate").resolves({username:"audit-user2",permissions:"read"}));
+            return exchange("audit-user2","password").then(function() {
+                auditLog.firstCall.args[0].should.have.property("event","auth.login.fail.permissions");
+                auditLog.firstCall.args[0].should.have.property("ip","1.2.3.4");
+            });
+        });
+        it('Includes the client ip for authentication errors',function() {
+            stubs.push(sinon.stub(Users,"authenticate").rejects(new Error("boom")));
+            return exchange("audit-user3","password").then(function() {
+                auditLog.firstCall.args[0].should.have.property("event","auth.login.fail.error");
+                auditLog.firstCall.args[0].should.have.property("ip","1.2.3.4");
+            });
+        });
+        it('Includes the client ip for invalid requests',function() {
+            return exchange({username:"audit-user4"},"password").then(function() {
+                auditLog.firstCall.args[0].should.have.property("event","auth.login.fail.invalid-request");
+                auditLog.firstCall.args[0].should.have.property("ip","1.2.3.4");
+            });
+        });
+        it('Includes the client ip for successful login',function() {
+            stubs.push(sinon.stub(Users,"authenticate").resolves({username:"audit-user5",permissions:"*"}));
+            stubs.push(sinon.stub(Tokens,"create").resolves({accessToken:"a-token",expires_in:100}));
+            return exchange("audit-user5","password").then(function() {
+                auditLog.firstCall.args[0].should.have.property("event","auth.login");
+                auditLog.firstCall.args[0].should.have.property("ip","1.2.3.4");
+            });
+        });
+        it('Passes the request for invalid bearer tokens',function(done) {
+            stubs.push(sinon.stub(Tokens,"get").resolves(null));
+            var req = {ip:"1.2.3.4"};
+            strategies.bearerStrategy(req,"1234",function(err,user) {
+                try {
+                    auditLog.firstCall.args[0].should.have.property("event","auth.invalid-token");
+                    auditLog.firstCall.args[1].should.equal(req);
+                    done();
+                } catch(e) {
+                    done(e);
+                }
+            });
+        });
+        it('Passes the request for invalid clients',function(done) {
+            stubs.push(sinon.stub(Clients,"get").resolves(null));
+            var req = {ip:"1.2.3.4"};
+            strategies.clientPasswordStrategy(req,"invalid_id","invalid_secret",function(err,client) {
+                try {
+                    auditLog.firstCall.args[0].should.have.property("event","auth.invalid-client");
+                    auditLog.firstCall.args[1].should.equal(req);
+                    done();
+                } catch(e) {
+                    done(e);
+                }
+            });
+        });
+    });
+
     describe("Anonymous Strategy", function() {
         it('Succeeds if anon user enabled',function(done) {
             var userDefault = sinon.stub(Users,"default").callsFake(function() {
@@ -242,7 +325,7 @@ describe("api/auth/strategies", function() {
                 return Promise.resolve(null);
             });
 
-            strategies.bearerStrategy("1234",function(err,user) {
+            strategies.bearerStrategy({},"1234",function(err,user) {
                 try {
                     should.not.exist(err);
                     user.should.be.false();
@@ -262,7 +345,7 @@ describe("api/auth/strategies", function() {
                 return Promise.resolve("aUser");
             });
 
-            strategies.bearerStrategy("1234",function(err,user,opts) {
+            strategies.bearerStrategy({},"1234",function(err,user,opts) {
                 try {
                     should.not.exist(err);
                     user.should.equal("aUser");
@@ -284,7 +367,7 @@ describe("api/auth/strategies", function() {
                 return Promise.resolve(null);
             });
 
-            strategies.bearerStrategy("1234",function(err,user,opts) {
+            strategies.bearerStrategy({},"1234",function(err,user,opts) {
                 try {
                     should.not.exist(err);
                     user.should.equal(false);
@@ -307,7 +390,7 @@ describe("api/auth/strategies", function() {
                 return Promise.resolve(testClient);
             });
 
-            strategies.clientPasswordStrategy(testClient.id,testClient.secret,function(err,client) {
+            strategies.clientPasswordStrategy({},testClient.id,testClient.secret,function(err,client) {
                 try {
                     should.not.exist(err);
                     client.should.eql(testClient);
@@ -325,7 +408,7 @@ describe("api/auth/strategies", function() {
                 return Promise.resolve(testClient);
             });
 
-            strategies.clientPasswordStrategy(testClient.id,"invalid_secret",function(err,client) {
+            strategies.clientPasswordStrategy({},testClient.id,"invalid_secret",function(err,client) {
                 try {
                     should.not.exist(err);
                     client.should.be.false();
@@ -341,7 +424,7 @@ describe("api/auth/strategies", function() {
             var getClient = sinon.stub(Clients,"get").callsFake(function(client) {
                 return Promise.resolve(null);
             });
-            strategies.clientPasswordStrategy("invalid_id","invalid_secret",function(err,client) {
+            strategies.clientPasswordStrategy({},"invalid_id","invalid_secret",function(err,client) {
                 try {
                     should.not.exist(err);
                     client.should.be.false();
