@@ -376,5 +376,61 @@ describe("api/auth/strategies", function() {
             });
         });
 
+        it('Rejects non-string username or password',function() {
+            userAuthentication = sinon.stub(Users,"authenticate").callsFake(function(username,password) {
+                return Promise.resolve(null);
+            });
+            var invalid = [
+                [{username:"user"},"password"],
+                [["user"],"password"],
+                ["user",{password:"password"}],
+                ["user",["password"]]
+            ];
+            return Promise.all(invalid.map(function(args) {
+                return new Promise(function(resolve,reject) {
+                    strategies.passwordTokenExchange({},args[0],args[1],"scope",function(err,token) {
+                        try {
+                            err.should.have.property("code","invalid_request");
+                            err.should.have.property("status",400);
+                            token.should.be.false();
+                            resolve();
+                        } catch(e) {
+                            reject(e);
+                        }
+                    });
+                });
+            })).then(function() {
+                userAuthentication.called.should.be.false();
+            }).finally(function() {
+                userAuthentication.restore();
+                userAuthentication = null;
+            });
+        });
+
+        it('Counts object usernames against the attempt limit',function(done) {
+            // Previously, each object username was counted as a distinct user,
+            // allowing the attempt limit to be bypassed
+            userAuthentication = sinon.stub(Users,"authenticate").callsFake(function(username,password) {
+                return Promise.resolve(null);
+            });
+            for (var z=0; z<5; z++) {
+                strategies.passwordTokenExchange({},"user2","badpassword","scope",function(err,token) {});
+            }
+            strategies.passwordTokenExchange({},{username:"user2"},"badpassword","scope",function(err,token) {
+                strategies.passwordTokenExchange({},"user2","badpassword","scope",function(err,token) {
+                    try {
+                        err.toString().should.equal("Error: Too many login attempts. Wait 10 minutes and try again");
+                        userAuthentication.callCount.should.equal(5);
+                        done();
+                    } catch(e) {
+                        done(e);
+                    } finally {
+                        userAuthentication.restore();
+                        userAuthentication = null;
+                    }
+                });
+            });
+        });
+
     });
 });
