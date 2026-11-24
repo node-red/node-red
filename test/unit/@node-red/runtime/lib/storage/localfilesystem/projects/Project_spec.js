@@ -283,6 +283,51 @@ describe("storage/localfilesystem/projects/Project", function() {
         });
     });
 
+    describe("update remotes", function() {
+        var project;
+        var updateSettings = Object.assign({}, mockSettings, {
+            editorTheme: { projects: { workflow: { mode: "manual" } } },
+            getUserSettings: function() { return {} }
+        });
+
+        beforeEach(async function() {
+            if (!gitAvailable) {
+                this.skip();
+                return;
+            }
+            this.timeout(20000);
+            await fs.remove(userDir);
+            await fs.ensureDir(projectDir);
+            git(["init"]);
+            git(["remote","add","origin","http://example.com/existing.git"]);
+            writeFile("package.json",JSON.stringify({ name: "test-project", "node-red": { settings: {} } }));
+            Projects.init(updateSettings, mockRuntime);
+            project = await Projects.load(projectDir);
+        });
+
+        afterEach(async function() {
+            await fs.remove(userDir);
+        });
+
+        it("does not leave a rejection unhandled when adding a remote that already exists", async function() {
+            var unhandled = null;
+            var onUnhandled = function(err) { unhandled = err; };
+            var mochaListeners = process.listeners("unhandledRejection");
+            process.removeAllListeners("unhandledRejection");
+            process.on("unhandledRejection", onUnhandled);
+            try {
+                await project.update(null, { git: { remotes: { origin: { url: "http://example.com/other.git" } } } });
+                // Give any orphaned git promise time to settle
+                await new Promise(resolve => setTimeout(resolve, 500));
+            } finally {
+                process.removeListener("unhandledRejection", onUnhandled);
+                mochaListeners.forEach(l => process.on("unhandledRejection", l));
+            }
+            should.not.exist(unhandled);
+            git(["remote","get-url","origin"]).trim().should.eql("http://example.com/existing.git");
+        });
+    });
+
     describe("resolveMerge", function() {
         var project;
 
