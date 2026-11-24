@@ -450,6 +450,9 @@ describe("api/editor/comms", function() {
             getUserToken = sinon.stub(Users,"tokens").callsFake(function(token) {
                 if (token == "abcde") {
                     return Promise.resolve({user:"wilma", permissions:"*"})
+                } else if (token == "throw") {
+                    // A custom adminAuth.tokens function that throws
+                    throw new Error("custom tokens error");
                 } else {
                     return Promise.resolve(null);
                 }
@@ -654,6 +657,42 @@ describe("api/editor/comms", function() {
             });
             ws.on('close', function() {
                 done();
+            });
+        });
+        it('rejects connections for non-string token',function(done) {
+            var ws = new WebSocket(url);
+            ws.on('open', function() {
+                ws.send('{"auth":1}');
+            });
+            ws.on('message', function(msg) {
+                msg.should.equal('{"auth":"fail"}');
+            });
+            ws.on('close', function() {
+                try {
+                    getUserToken.calledWith(1).should.be.false();
+                    done();
+                } catch(err) {
+                    done(err);
+                }
+            });
+        });
+        it('rejects connections when user-provided-token handler throws',function(done) {
+            var ws = new WebSocket(url);
+            var received = 0;
+            ws.on('open', function() {
+                ws.send('{"auth":"throw"}');
+            });
+            ws.on('message', function(msg) {
+                received++;
+                msg.should.equal('{"auth":"fail"}');
+            });
+            ws.on('close', function() {
+                try {
+                    received.should.equal(1);
+                    done();
+                } catch(err) {
+                    done(err);
+                }
             });
         });
         it('rejects connections for invalid token - header-provided-token',function(done) {
