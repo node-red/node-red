@@ -35,6 +35,13 @@ async function setupExternalModulesPackage(dependencies) {
 }`)
 }
 
+async function setupInstalledModule(name, version) {
+    const moduleDir = path.join(homeDir,"node_modules",name);
+    await fs.ensureDir(moduleDir);
+    await fs.writeFile(path.join(moduleDir,"package.json"),JSON.stringify({name, version, main: "index.js"}));
+    await fs.writeFile(path.join(moduleDir,"index.js"),`module.exports = "${name}@${version}";\n`);
+}
+
 describe("externalModules api", function() {
     beforeEach(async function() {
         await createUserDir()
@@ -314,6 +321,47 @@ describe("externalModules api", function() {
                 err[0].error.should.have.property("code","module_not_allowed");
             }
         })
+
+        describe("version-scoped allow/deny lists", function() {
+            async function checkInstalledModule(listSettings, installedVersion, moduleSpec) {
+                externalModules.init({userDir: homeDir, get:()=>{}, set:()=>{}, externalModules: {
+                    modules: listSettings
+                }});
+                externalModules.register("function", "libs");
+                await setupExternalModulesPackage({"foo": installedVersion});
+                await setupInstalledModule("foo", installedVersion);
+                return externalModules.checkFlowDependencies([
+                    {type: "function", libs:[{module: moduleSpec}]}
+                ])
+            }
+            async function shouldBeNotAllowed(promise) {
+                try {
+                    await promise;
+                    throw new Error("checkFlowDependencies did not reject")
+                } catch(err) {
+                    Array.isArray(err).should.be.true();
+                    err.should.have.length(1);
+                    err[0].module.should.have.property("module","foo");
+                    err[0].error.should.have.property("code","module_not_allowed");
+                }
+            }
+            it("allows an installed module whose version is not on the deny list", async function() {
+                await checkInstalledModule({denyList: ['foo@2.3.0']}, "2.4.0", "foo");
+                exec.run.called.should.be.false();
+            })
+            it("rejects an installed module whose version is on the deny list", async function() {
+                await shouldBeNotAllowed(checkInstalledModule({denyList: ['foo@2.3.0']}, "2.3.0", "foo"));
+                exec.run.called.should.be.false();
+            })
+            it("checks the installed version, not the version in the flow, against the deny list", async function() {
+                await shouldBeNotAllowed(checkInstalledModule({denyList: ['foo@2.x']}, "2.4.0", "foo@1.0.0"));
+                exec.run.called.should.be.false();
+            })
+            it("checks the installed version, not the version in the flow, against the allow list", async function() {
+                await checkInstalledModule({allowList: ['foo@2.x']}, "2.4.0", "foo@1.2.0");
+                exec.run.called.should.be.false();
+            })
+        })
     })
     describe("require", async function() {
         it("requires built-in modules", async function() {
@@ -350,6 +398,60 @@ describe("externalModules api", function() {
             } catch(err) {
                 err.should.have.property("code","module_not_allowed");
             }
+        })
+
+        describe("version-scoped allow/deny lists", function() {
+            async function setupList(listSettings, installedVersion) {
+                externalModules.init({userDir: homeDir, get:()=>{}, set:()=>{}, externalModules: {
+                    modules: listSettings
+                }});
+                await setupExternalModulesPackage({"foo": installedVersion});
+                await setupInstalledModule("foo", installedVersion);
+                await externalModules.checkFlowDependencies([]);
+            }
+            it("requires an installed module whose version is not on the deny list", async function() {
+                await setupList({denyList: ['foo@2.3.0']}, "2.4.0");
+                externalModules.require("foo").should.equal("foo@2.4.0");
+            })
+            it("rejects an installed module whose version is on the deny list", async function() {
+                await setupList({denyList: ['foo@2.3.0']}, "2.3.0");
+                try {
+                    externalModules.require("foo")
+                    throw new Error("require did not reject after fail")
+                } catch(err) {
+                    err.should.have.property("code","module_not_allowed");
+                }
+            })
+            it("rejects a spec that leaves the module directory", async function() {
+                await setupList({allowList: ['foo'], denyList: ['*']}, "2.4.0");
+                await setupInstalledModule("bar", "1.0.0");
+                for (const spec of ["foo/../bar", "foo@2.4.0/../bar"]) {
+                    try {
+                        externalModules.require(spec)
+                        throw new Error("require did not reject after fail")
+                    } catch(err) {
+                        err.should.have.property("code","module_not_allowed");
+                    }
+                }
+            })
+            it("treats an invalid installed version as unknown", async function() {
+                await setupList({denyList: ['foo@2.x']}, "not-a-version");
+                try {
+                    externalModules.require("foo")
+                    throw new Error("require did not reject after fail")
+                } catch(err) {
+                    err.should.have.property("code","module_not_allowed");
+                }
+            })
+            it("rejects a versioned spec of a disallowed module", async function() {
+                await setupList({denyList: ['foo@2.x']}, "2.4.0");
+                try {
+                    externalModules.require("foo@2.4.0")
+                    throw new Error("require did not reject after fail")
+                } catch(err) {
+                    err.should.have.property("code","module_not_allowed");
+                }
+            })
         })
     })
     describe("import", async function() {
@@ -497,6 +599,40 @@ describe("externalModules api", function() {
             } catch(err) {
                 err.should.have.property("code","module_not_allowed");
             }
+        })
+
+        describe("version-scoped allow/deny lists", function() {
+            async function setupList(listSettings, installedVersion) {
+                externalModules.init({userDir: homeDir, get:()=>{}, set:()=>{}, externalModules: {
+                    modules: listSettings
+                }});
+                await setupExternalModulesPackage({"foo": installedVersion});
+                await setupInstalledModule("foo", installedVersion);
+                await externalModules.checkFlowDependencies([]);
+            }
+            it("imports an installed module whose version is not on the deny list", async function() {
+                await setupList({denyList: ['foo@2.3.0']}, "2.4.0");
+                const result = await externalModules.import("foo");
+                result.default.should.equal("foo@2.4.0");
+            })
+            it("rejects an installed module whose version is on the deny list", async function() {
+                await setupList({denyList: ['foo@2.3.0']}, "2.3.0");
+                try {
+                    await externalModules.import("foo")
+                    throw new Error("import did not reject after fail")
+                } catch(err) {
+                    err.should.have.property("code","module_not_allowed");
+                }
+            })
+            it("rejects a versioned spec of a disallowed module", async function() {
+                await setupList({denyList: ['foo@2.x']}, "2.4.0");
+                try {
+                    await externalModules.import("foo@2.4.0")
+                    throw new Error("import did not reject after fail")
+                } catch(err) {
+                    err.should.have.property("code","module_not_allowed");
+                }
+            })
         })
     })
 });
