@@ -17,6 +17,30 @@ describe('rbe node', function() {
         });
     });
 
+    it('should not be affected by an unsafe topic (rbe)', function(done) {
+        var flow = [{"id":"n1", "type":"rbe", func:"rbe", septopics:true, topi:"topic", property:"payload", wires:[["n2"]] },
+            {id:"n2", type:"helper"} ];
+        helper.load(testNode, flow, function() {
+            var n1 = helper.getNode("n1");
+            var n2 = helper.getNode("n2");
+            var received = [];
+            n2.on("input", function(msg) {
+                received.push(msg.topic);
+                if (received.length === 3) {
+                    try {
+                        received.should.eql(["__proto__","sensorA","constructor"]);
+                        done();
+                    } catch(err) {
+                        done(err);
+                    }
+                }
+            });
+            n1.receive({topic:"__proto__", payload:{sensorA:5}});
+            n1.receive({topic:"sensorA", payload:5});
+            n1.receive({topic:"constructor", payload:5});
+        });
+    });
+
     it("should be loaded with correct defaults", function(done) {
         var flow = [{"id":"n1", "type":"rbe", "name":"rbe1", "wires":[[]]}];
         helper.load(testNode, flow, function() {
@@ -98,6 +122,33 @@ describe('rbe node', function() {
             n1.emit("input", {topic:"a",payload:1});
             n1.emit("input", {topic:"c",payload:1});
 
+        });
+    });
+
+    it('should only send output if a Date payload changes (rbe)', function(done) {
+        var flow = [{"id":"n1", "type":"rbe", func:"rbe", gap:"0", wires:[["n2"]] },
+            {id:"n2", type:"helper"} ];
+        helper.load(testNode, flow, function() {
+            var n1 = helper.getNode("n1");
+            var n2 = helper.getNode("n2");
+            var c = 0;
+            n2.on("input", function(msg) {
+                try {
+                    if (c === 0) {
+                        msg.payload.getTime().should.equal(1000);
+                    }
+                    else {
+                        msg.payload.getTime().should.equal(2000);
+                        done();
+                    }
+                    c += 1;
+                } catch(err) {
+                    done(err);
+                }
+            });
+            n1.emit("input", {payload:new Date(1000)});
+            n1.emit("input", {payload:new Date(1000)});
+            n1.emit("input", {payload:new Date(2000)});
         });
     });
 
@@ -364,6 +415,30 @@ describe('rbe node', function() {
             n1.emit("input", {payload:20});
             n1.emit("input", {payload:15});
             n1.emit("input", {payload:"5 deg"});
+        });
+    });
+
+    it('should accept a numeric gap (deadband)', function(done) {
+        var flow = [{"id":"n1", "type":"rbe", func:"deadband", gap:10, wires:[["n2"]] },
+            {id:"n2", type:"helper"} ];
+        helper.load(testNode, flow, function() {
+            var n1 = helper.getNode("n1");
+            var n2 = helper.getNode("n2");
+            var c = 0;
+            n2.on("input", function(msg) {
+                c = c + 1;
+                if (c === 1) {
+                    msg.should.have.a.property("payload", 0);
+                }
+                else {
+                    msg.should.have.a.property("payload", 20);
+                    done();
+                }
+            });
+            n1.emit("input", {payload:0});
+            n1.emit("input", {payload:5});
+            n1.emit("input", {payload:10});
+            n1.emit("input", {payload:20});
         });
     });
 

@@ -563,6 +563,33 @@ describe('Flow', function() {
         });
     });
 
+    describe('#getNode with inherited property names',function() {
+        it("does not return inherited properties as nodes", async function() {
+            var config = flowUtils.parseConfig([
+                {id:"t1",type:"tab"},
+                {id:"g1",type:"group",z:"t1"},
+                {id:"1",x:10,y:10,z:"t1",g:"g1",type:"test",foo:"a",wires:[]},
+                {id:"2",z:"t1",type:"test",foo:"a"}
+            ]);
+            var parentLookups = [];
+            var flow = Flow.create({
+                getNode: id => { parentLookups.push(id); return null; }
+            },config,config.flows["t1"]);
+            await flow.start();
+            ["constructor","__proto__","toString","hasOwnProperty","valueOf"].forEach(function(id) {
+                should.not.exist(flow.getNode(id, true), "cancelBubble getNode: "+id);
+                should.not.exist(flow.getNode(id), "getNode: "+id);
+                should.not.exist(flow.getGroupNode(id), "getGroupNode: "+id);
+            });
+            // Unknown ids are passed to the parent flow rather than resolved locally
+            parentLookups.should.eql(["constructor","__proto__","toString","hasOwnProperty","valueOf"]);
+            flow.getNode("1").should.have.a.property("id","1");
+            flow.getNode("2").should.have.a.property("id","2");
+            flow.getGroupNode("g1").should.have.a.property("id","g1");
+            await flow.stop();
+        });
+    });
+
     describe("#handleStatus",function() {
         it("passes a status event to the adjacent status node", async function() {
             var config = flowUtils.parseConfig([
@@ -792,6 +819,43 @@ describe('Flow', function() {
             await flow.stop()
         });
 
+        it("group catch-all ignores handled errors regardless of catch node order", async function() {
+            // receive an error that the node-scoped catch already handled.
+            var config = flowUtils.parseConfig([
+                {id:"t1",type:"tab"},
+                {id:"g1", type:"group", z:"t1"},
+                {id:"g2", type:"group", z:"t1"},
+                {id:"1",x:10,y:10,z:"t1",g:"g1",type:"test",name:"a",wires:[]},
+                {id:"3",x:10,y:10,z:"t1",g:"g1",type:"test",name:"c",wires:[]},
+                {id:"c1-scoped",x:10,y:10,z:"t1",g:"g1",type:"catch",scope:["1"],wires:[]},
+                {id:"c1-all",x:10,y:10,z:"t1",g:"g1",type:"catch",scope:"group",uncaught:true,wires:[]},
+                {id:"2",x:10,y:10,z:"t1",g:"g2",type:"test",name:"b",wires:[]},
+                {id:"c2-all",x:10,y:10,z:"t1",g:"g2",type:"catch",scope:"group",uncaught:true,wires:[]},
+                {id:"c2-scoped",x:10,y:10,z:"t1",g:"g2",type:"catch",scope:["2"],wires:[]}
+            ]);
+            var flow = Flow.create({},config,config.flows["t1"]);
+            await flow.start();
+
+            flow.handleError(config.flows["t1"].nodes["1"],"my-error",{a:"foo"});
+            flow.handleError(config.flows["t1"].nodes["2"],"my-error",{a:"foo"});
+            await NR_TEST_UTILS.sleep(50)
+
+            // node-scoped catch handles the error in both groups
+            currentNodes["c1-scoped"].should.have.a.property("handled",1);
+            currentNodes["c2-scoped"].should.have.a.property("handled",1);
+            // catch-all must ignore it in both groups, order notwithstanding
+            currentNodes["c1-all"].should.have.a.property("handled",0);
+            currentNodes["c2-all"].should.have.a.property("handled",0);
+
+            // regression guard: catch-all still fires when nothing else handles it
+            flow.handleError(config.flows["t1"].nodes["3"],"unhandled-error",{a:"bar"});
+            await NR_TEST_UTILS.sleep(50)
+            currentNodes["c1-all"].should.have.a.property("handled",1);
+            currentNodes["c1-scoped"].should.have.a.property("handled",1);
+
+            await flow.stop()
+        });
+
         it("moves any existing error object sideways", async function() {
             var config = flowUtils.parseConfig([
                 {id:"t1",type:"tab"},
@@ -818,6 +882,26 @@ describe('Flow', function() {
             statusMessage.error.source.should.have.a.property("id","1");
             statusMessage.error.source.should.have.a.property("type","test");
             statusMessage.error.source.should.have.a.property("name","a");
+
+            await flow.stop()
+        });
+        it("handles a msg with an own hasOwnProperty property", async function() {
+            var config = flowUtils.parseConfig([
+                {id:"t1",type:"tab"},
+                {id:"1",x:10,y:10,z:"t1",type:"test",name:"a",wires:[]},
+                {id:"sn",x:10,y:10,z:"t1",type:"catch",foo:"a",wires:[]}
+            ]);
+            var flow = Flow.create({},config,config.flows["t1"]);
+
+            await flow.start();
+
+            flow.handleError(config.flows["t1"].nodes["1"],"my-error",{hasOwnProperty:1,error:"existing"});
+            flow.handleError(config.flows["t1"].nodes["1"],"my-error",{error:{hasOwnProperty:1,source:{id:"x"}}});
+            await NR_TEST_UTILS.sleep(50)
+            currentNodes["sn"].should.have.a.property("handled",2);
+            var statusMessage = currentNodes["sn"].messages[0];
+            statusMessage.should.have.a.property("_error","existing");
+            statusMessage.error.should.have.a.property("message","my-error");
 
             await flow.stop()
         });
@@ -1282,6 +1366,28 @@ describe('Flow', function() {
             activeNodes.t1g2V2.foo.should.equal("t1v2"); // node in group 2, get V2, (group 2 no V2) --> parent (tab 1 has V2)
             activeNodes.t1g2V3.foo.should.equal("gv3"); // node in group 2, get V3, (group 2 no V3) --> parent (tab 1 no V2) --> parent (global has V3)
 
+            await flow.stop()
+        });
+
+        it("can use environment variables named after Object.prototype properties", async function () {
+            var config = flowUtils.parseConfig([
+                {id:"t1",type:"tab",env:[
+                    {"name": "hasOwnProperty", value: "t1v0", type: "str"}
+                ]},
+                {id:"g1",type:"group",z:"t1",env:[
+                    {"name": "hasOwnProperty", value: "g1v0", type: "str"}
+                ]},
+                {id:"t1__V0",x:10,y:10,z:"t1",type:"test",foo:"${hasOwnProperty}",wires:[]},
+                {id:"t1g1V0",x:10,y:10,z:"t1",g:"g1",type:"test",foo:"${hasOwnProperty}",wires:[]},
+                {id:"t1__V1",x:10,y:10,z:"t1",type:"test",foo:"${constructor}",wires:[]}
+            ]);
+            var flow = Flow.create({getSetting:v=>flowUtils.getEnvVar(v)},config,config.flows["t1"]);
+            await flow.start();
+            var activeNodes = flow.getActiveNodes();
+            activeNodes.t1__V0.foo.should.equal("t1v0");
+            activeNodes.t1g1V0.foo.should.equal("g1v0");
+            // Treated as an unset env var, so left unchanged
+            activeNodes.t1__V1.foo.should.equal("${constructor}");
             await flow.stop()
         });
 
