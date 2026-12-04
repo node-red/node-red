@@ -192,6 +192,34 @@ describe("api/admin/index", function() {
             });
         });
 
+        it('POST /nodes rejects multipart request without api version header', function(done) {
+            lastRequest = null;
+            request(app).post("/nodes")
+                .attach("tarball", Buffer.from("test"), "test.tgz")
+                .expect(400).end(function(err,res) {
+                    if (err) {
+                        return done(err);
+                    }
+                    res.body.should.have.property('code','invalid_request');
+                    should.not.exist(lastRequest);
+                    done();
+                });
+        });
+
+        it('POST /nodes accepts multipart request with api version header', function(done) {
+            request(app).post("/nodes")
+                .set("Node-RED-API-Version","v2")
+                .attach("tarball", Buffer.from("test"), "test.tgz")
+                .expect(200).end(function(err,res) {
+                    if (err) {
+                        return done(err);
+                    }
+                    lastRequest.should.have.property('file');
+                    lastRequest.file.should.have.property('originalname','test.tgz');
+                    done();
+                });
+        });
+
         it('GET /nodes/module', function(done) {
             request(app).get("/nodes/module").expect(200).end(function(err,res) {
                 if (err) {
