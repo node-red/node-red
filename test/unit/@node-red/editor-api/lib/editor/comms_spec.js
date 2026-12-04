@@ -774,5 +774,167 @@ describe("api/editor/comms", function() {
         });
     });
 
+    describe("origin check", function() {
+        var server;
+        var url;
+        var port;
+        var settings = {};
+        before(function(done) {
+            sinon.stub(Users,"default").callsFake(function() { return Promise.resolve(null);});
+            server = stoppable(http.createServer(function(req,res){app(req,res)}));
+            comms.init(server, settings, {comms: mockComms});
+            server.listen(listenPort, address);
+            server.on('listening', function() {
+                port = server.address().port;
+                url = 'http://' + address + ':' + port + '/comms';
+                comms.start();
+                done();
+            });
+        });
+
+        after(function(done) {
+            Users.default.restore();
+            comms.stop();
+            server.stop(done);
+        });
+
+        afterEach(function() {
+            delete settings.httpAdminCors;
+        });
+
+        // Resolves true if the upgrade is accepted, false if it is rejected
+        function tryConnect(opts) {
+            return new Promise(function(resolve) {
+                var ws = new WebSocket(url, opts);
+                ws.on('open', function() {
+                    ws.close();
+                    resolve(true);
+                });
+                ws.on('error', function() {
+                    resolve(false);
+                });
+            });
+        }
+
+        it('accepts connections with no Origin header', async function() {
+            (await tryConnect()).should.be.true();
+        });
+
+        it('accepts same-origin connections', async function() {
+            (await tryConnect({origin: 'http://' + address + ':' + port})).should.be.true();
+        });
+
+        it('rejects cross-origin connections', async function() {
+            (await tryConnect({origin: 'http://evil.example'})).should.be.false();
+        });
+
+        it('rejects same host on a different port', async function() {
+            (await tryConnect({origin: 'http://' + address + ':' + (port + 1)})).should.be.false();
+        });
+
+        it('rejects opaque "null" origin', async function() {
+            (await tryConnect({origin: 'null'})).should.be.false();
+        });
+
+        describe('X-Forwarded-Host', function() {
+            it('accepts origin matching X-Forwarded-Host', async function() {
+                (await tryConnect({
+                    origin: 'https://public.example:8443',
+                    headers: {'x-forwarded-host': 'public.example:8443'}
+                })).should.be.true();
+            });
+            it('accepts origin matching any entry in a list', async function() {
+                (await tryConnect({
+                    origin: 'https://public.example',
+                    headers: {'x-forwarded-host': 'internal.example, public.example'}
+                })).should.be.true();
+            });
+            it('rejects origin not matching X-Forwarded-Host', async function() {
+                (await tryConnect({
+                    origin: 'https://evil.example',
+                    headers: {'x-forwarded-host': 'public.example'}
+                })).should.be.false();
+            });
+        });
+
+        describe('Forwarded', function() {
+            it('accepts origin matching unquoted host=', async function() {
+                (await tryConnect({
+                    origin: 'https://public.example:8443',
+                    headers: {forwarded: 'for=192.0.2.60;proto=https;host=public.example:8443'}
+                })).should.be.true();
+            });
+            it('accepts origin matching quoted host= in a later element', async function() {
+                (await tryConnect({
+                    origin: 'https://public.example:8443',
+                    headers: {forwarded: 'for=10.0.0.1, for=192.0.2.60;host="public.example:8443"'}
+                })).should.be.true();
+            });
+            it('matches the host key case-insensitively', async function() {
+                (await tryConnect({
+                    origin: 'https://public.example',
+                    headers: {forwarded: 'Host=public.example;proto=https'}
+                })).should.be.true();
+            });
+            it('rejects origin not matching host=', async function() {
+                (await tryConnect({
+                    origin: 'https://evil.example',
+                    headers: {forwarded: 'for=192.0.2.60;host=public.example'}
+                })).should.be.false();
+            });
+        });
+
+        describe('httpAdminCors', function() {
+            it('accepts any origin when httpAdminCors has no origin set', async function() {
+                settings.httpAdminCors = {};
+                (await tryConnect({origin: 'http://other.example'})).should.be.true();
+            });
+            it('accepts any origin when origin is "*"', async function() {
+                settings.httpAdminCors = {origin: '*'};
+                (await tryConnect({origin: 'http://other.example'})).should.be.true();
+            });
+            it('accepts any origin when origin is true', async function() {
+                settings.httpAdminCors = {origin: true};
+                (await tryConnect({origin: 'http://other.example'})).should.be.true();
+            });
+            it('rejects all cross origins when origin is false', async function() {
+                settings.httpAdminCors = {origin: false};
+                (await tryConnect({origin: 'http://other.example'})).should.be.false();
+            });
+            it('accepts matching string origin', async function() {
+                settings.httpAdminCors = {origin: 'http://other.example'};
+                (await tryConnect({origin: 'http://other.example'})).should.be.true();
+                (await tryConnect({origin: 'http://evil.example'})).should.be.false();
+            });
+            it('accepts origin matching an entry in an array', async function() {
+                settings.httpAdminCors = {origin: ['http://a.example', /\.other\.example$/]};
+                (await tryConnect({origin: 'http://a.example'})).should.be.true();
+                (await tryConnect({origin: 'http://sub.other.example'})).should.be.true();
+                (await tryConnect({origin: 'http://evil.example'})).should.be.false();
+            });
+            it('accepts origin matching a RegExp', async function() {
+                settings.httpAdminCors = {origin: /^http:\/\/[a-z]+\.other\.example$/};
+                (await tryConnect({origin: 'http://sub.other.example'})).should.be.true();
+                (await tryConnect({origin: 'http://evil.example'})).should.be.false();
+            });
+            it('uses the result of an origin function', async function() {
+                settings.httpAdminCors = {origin: function(origin, callback) {
+                    callback(null, origin === 'http://other.example');
+                }};
+                (await tryConnect({origin: 'http://other.example'})).should.be.true();
+                (await tryConnect({origin: 'http://evil.example'})).should.be.false();
+            });
+            it('rejects if the origin function returns an error', async function() {
+                settings.httpAdminCors = {origin: function(origin, callback) {
+                    callback(new Error('boom'));
+                }};
+                (await tryConnect({origin: 'http://other.example'})).should.be.false();
+            });
+            it('accepts "null" origin only when explicitly permitted', async function() {
+                settings.httpAdminCors = {origin: 'null'};
+                (await tryConnect({origin: 'null'})).should.be.true();
+            });
+        });
+    });
 
 });
