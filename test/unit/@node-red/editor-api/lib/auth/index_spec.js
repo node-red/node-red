@@ -213,4 +213,59 @@ describe("api/auth/index",function() {
             });
         });
     });
+
+    describe("needsPermission origin check", function() {
+        var express = require("express");
+        var request = require("supertest");
+        var app;
+        var settings;
+        beforeEach(function() {
+            settings = {};
+            auth.init(settings);
+            // Mimic red.js: httpAdmin and httpNode mounted on the same root,
+            // with httpAdmin first
+            var adminApp = express();
+            adminApp.get("/admin", auth.needsPermission("foo"), function(req,res) { res.status(200).end() });
+            adminApp.post("/admin", auth.needsPermission("foo"), function(req,res) { res.status(200).end() });
+            var nodeApp = express();
+            nodeApp.post("/node", function(req,res) { res.status(200).end() });
+            app = express();
+            app.use("/", adminApp);
+            app.use("/", nodeApp);
+        });
+
+        it('allows POST without an Origin header', function() {
+            return request(app).post("/admin").expect(200);
+        });
+        it('allows same-origin POST', function() {
+            return request(app).post("/admin").set("Host","localhost:1880").set("Origin","http://localhost:1880").expect(200);
+        });
+        it('allows same-origin POST via X-Forwarded-Host', function() {
+            return request(app).post("/admin").set("X-Forwarded-Host","public.example").set("Origin","https://public.example").expect(200);
+        });
+        it('rejects cross-origin POST', function() {
+            return request(app).post("/admin").set("Host","localhost:1880").set("Origin","http://evil.example").expect(403);
+        });
+        it('rejects opaque "null" origin POST', function() {
+            return request(app).post("/admin").set("Origin","null").expect(403);
+        });
+        it('allows cross-origin GET', function() {
+            return request(app).get("/admin").set("Origin","http://evil.example").expect(200);
+        });
+        it('allows cross-origin POST permitted by httpAdminCors', function() {
+            settings.httpAdminCors = {origin: "http://trusted.example"};
+            return request(app).post("/admin").set("Origin","http://trusted.example").expect(200);
+        });
+        it('rejects cross-origin POST not permitted by httpAdminCors', function() {
+            settings.httpAdminCors = {origin: "http://trusted.example"};
+            return request(app).post("/admin").set("Origin","http://evil.example").expect(403);
+        });
+        it('rejects if httpAdminCors origin function errors', function() {
+            settings.httpAdminCors = {origin: function(origin, cb) { cb(new Error("fail")) }};
+            return request(app).post("/admin").set("Origin","http://evil.example").expect(403);
+        });
+        it('does not affect cross-origin POST to httpNode routes on the same root', function() {
+            return request(app).post("/node").set("Host","localhost:1880").set("Origin","http://evil.example").expect(200);
+        });
+    });
 });
