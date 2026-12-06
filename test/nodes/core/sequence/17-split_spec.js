@@ -924,6 +924,84 @@ describe('JOIN node', function() {
         });
     });
 
+    it('should not remember extra properties from previous messages when accumulating a key/value object', function(done) {
+        var flow = [{id:"n1", type:"join", wires:[["n2"]], build:"object", accumulate:true, mode:"custom", key:"topic", count:1},
+                    {id:"n2", type:"helper"}];
+        helper.load(joinNode, flow, function() {
+            var n1 = helper.getNode("n1");
+            var n2 = helper.getNode("n2");
+            var c = 0;
+            n2.on("input", function(msg) {
+                try {
+                    if (c === 0) {
+                        msg.should.have.property("topic", "A");
+                        msg.should.have.property("payload", {A: 100});
+                        msg.should.have.property("full", true);
+                    } else if (c === 1) {
+                        msg.should.have.property("topic", "A");
+                        msg.should.have.property("payload", {A: 200});
+                        msg.should.not.have.property("full");
+                    } else if (c === 2) {
+                        msg.should.have.property("topic", "B");
+                        msg.should.have.property("payload", {A: 200, B: 300});
+                        msg.should.not.have.property("full");
+                        msg.should.have.property("extra", "value");
+                    } else if (c === 3) {
+                        msg.should.have.property("topic", "B");
+                        msg.should.have.property("payload", {A: 200, B: 400});
+                        msg.should.not.have.property("full");
+                        msg.should.not.have.property("extra");
+                        done();
+                    }
+                    c += 1;
+                } catch(e) {
+                    done(e);
+                }
+            });
+            n1.receive({topic:"A", payload:100, full:true});
+            n1.receive({topic:"A", payload:200});
+            n1.receive({topic:"B", payload:300, extra:"value"});
+            n1.receive({topic:"B", payload:400});
+        });
+    });
+
+    it('should not remember extra properties from previous messages when accumulating a merged object', function(done) {
+        var flow = [{id:"n1", type:"join", wires:[["n2"]], build:"merged", accumulate:true, mode:"custom", count:2},
+                    {id:"n2", type:"helper"}];
+        helper.load(joinNode, flow, function() {
+            var n1 = helper.getNode("n1");
+            var n2 = helper.getNode("n2");
+            var c = 0;
+            n2.on("input", function(msg) {
+                try {
+                    if (c === 0) {
+                        msg.should.have.property("topic", "b");
+                        msg.should.have.property("payload", {a: 1, b: 2});
+                        msg.should.have.property("full", true);
+                    } else if (c === 1) {
+                        msg.should.have.property("topic", "c");
+                        msg.should.have.property("payload", {a: 1, b: 2, c: 3});
+                        msg.should.not.have.property("full");
+                        msg.should.have.property("extra", "bar");
+                    } else if (c === 2) {
+                        msg.should.have.property("topic", "d");
+                        msg.should.have.property("payload", {a: 4, b: 2, c: 3});
+                        msg.should.not.have.property("full");
+                        msg.should.not.have.property("extra");
+                        done();
+                    }
+                    c += 1;
+                } catch(e) {
+                    done(e);
+                }
+            });
+            n1.receive({payload:{a:1}, topic:"a", full:true});
+            n1.receive({payload:{b:2}, topic:"b"});
+            n1.receive({payload:{c:3}, topic:"c", extra:"bar"});
+            n1.receive({payload:{a:4}, topic:"d"});
+        });
+    });
+
     it('should join strings with a specifed character after a timeout', function(done) {
         var flow = [{id:"n1", type:"join", wires:[["n2"]], build:"string", timeout:0.05, count:"", joiner:",",mode:"custom"},
                     {id:"n2", type:"helper"}];
