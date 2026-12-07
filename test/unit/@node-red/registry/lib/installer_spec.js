@@ -504,7 +504,7 @@ describe('nodes/registry/installer', function() {
             fs.removeSync(pkgDir);
             fs.outputJsonSync(path.join(pkgDir, "package", "package.json"), pkg);
             const tarballFile = path.join(tmpDir, "test.tgz");
-            tar.c({ gzip: true, sync: true, file: tarballFile, cwd: pkgDir }, ["package"]);
+            tar.createSync({ gzip: true, file: tarballFile, cwd: pkgDir }, ["package"]);
             return fs.readFileSync(tarballFile);
         }
 
