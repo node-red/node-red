@@ -585,6 +585,35 @@ describe('nodes/registry/installer', function() {
             exec.run.called.should.be.false();
         });
 
+        it("removes the tarball if the install fails", async function() {
+            execResponse = Promise.reject({ code: 1, stdout: "", stderr: "Some unexpected install error" });
+            const tarball = createTarball({ name: "foo", version: "1.0.0", "node-red": {} });
+            await installer.installModule(tarball).should.be.rejected();
+            exec.run.called.should.be.true();
+            fs.existsSync(path.join(userDir, "nodes", "foo-1.0.0.tgz")).should.be.false();
+        });
+
+        it("restores the previous tarball if the install fails", async function() {
+            const previousTarball = createTarball({ name: "foo", version: "1.0.0", "node-red": {}, description: "original" });
+            const tarballPath = path.join(userDir, "nodes", "foo-1.0.0.tgz");
+            fs.outputFileSync(tarballPath, previousTarball);
+            execResponse = Promise.reject({ code: 1, stdout: "", stderr: "Some unexpected install error" });
+            const tarball = createTarball({ name: "foo", version: "1.0.0", "node-red": {}, description: "replacement" });
+            await installer.installModule(tarball).should.be.rejected();
+            fs.readFileSync(tarballPath).equals(previousTarball).should.be.true();
+        });
+
+        it("rejects tarball that would replace the tarball of a different module", async function() {
+            // '@a/b-c' and '@a-b/c' both map to 'a-b-c-1.0.0.tgz'
+            const existingTarball = createTarball({ name: "@a/b-c", version: "1.0.0", "node-red": {} });
+            const tarballPath = path.join(userDir, "nodes", "a-b-c-1.0.0.tgz");
+            fs.outputFileSync(tarballPath, existingTarball);
+            const tarball = createTarball({ name: "@a-b/c", version: "1.0.0", "node-red": {} });
+            await installer.installModule(tarball).should.be.rejectedWith({ code: "invalid_module_path" });
+            fs.readFileSync(tarballPath).equals(existingTarball).should.be.true();
+            exec.run.called.should.be.false();
+        });
+
         it("rejects a version that is not a semver range or dist-tag", async function() {
             await installer.installModule("node-red-contrib-foo", "git+http://example.com/evil.git").should.be.rejectedWith({ code: "invalid_module_version" });
             await installer.installModule("node-red-contrib-foo", "file:../evil").should.be.rejectedWith({ code: "invalid_module_version" });
@@ -625,6 +654,24 @@ describe('nodes/registry/installer', function() {
                 packedTarball = createTarball({ name: "evil-pkg", version: "6.6.6", "node-red": {} });
                 await installer.installModule("evil-pkg", "6.6.6", "http://example.com/evil.tgz").should.be.rejectedWith({ code: "install_not_allowed" });
                 npmInstallCalled().should.be.false();
+                fs.existsSync(path.join(userDir, "nodes")).should.be.false();
+            });
+
+            it("rejects uploaded tarball of a module not on the allowList before writing it", async function() {
+                const tarball = createTarball({ name: "denied-mod", version: "1.0.0", "node-red": {} });
+                await installer.installModule(tarball).should.be.rejectedWith({ code: "install_not_allowed" });
+                exec.run.called.should.be.false();
+                fs.existsSync(path.join(userDir, "nodes")).should.be.false();
+            });
+
+            it("does not replace an existing tarball when the upload is not allowed", async function() {
+                const existingTarball = createTarball({ name: "node-red-contrib-victim", version: "1.0.0", "node-red": {} });
+                const tarballPath = path.join(userDir, "nodes", "node-red-contrib-victim-1.0.0.tgz");
+                fs.outputFileSync(tarballPath, existingTarball);
+                installer.init({ userDir, externalModules: { palette: { allowList: ['node-red-contrib-ok'], denyList: ['*'] } } });
+                const tarball = createTarball({ name: "node-red-contrib-victim", version: "1.0.0", "node-red": {}, description: "replacement" });
+                await installer.installModule(tarball).should.be.rejectedWith({ code: "install_not_allowed" });
+                fs.readFileSync(tarballPath).equals(existingTarball).should.be.true();
             });
 
             it("rejects git url", async function() {

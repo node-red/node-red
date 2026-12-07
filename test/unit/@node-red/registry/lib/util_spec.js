@@ -112,4 +112,21 @@ describe("red/nodes/registry/util",function() {
         })
 
     })
+    describe("isValidVersionSpec", function() {
+        it("accepts semver versions, ranges and dist-tags", function() {
+            registryUtil.isValidVersionSpec("1.2.3").should.be.true();
+            registryUtil.isValidVersionSpec("^1.2.3").should.be.true();
+            registryUtil.isValidVersionSpec(">=1.0.0 <2.0.0").should.be.true();
+            registryUtil.isValidVersionSpec("latest").should.be.true();
+            registryUtil.isValidVersionSpec("next").should.be.true();
+        })
+        it("rejects specs that install a different package", function() {
+            registryUtil.isValidVersionSpec("npm:evil-pkg@1").should.be.false();
+            registryUtil.isValidVersionSpec("git+https://example.com/x.git").should.be.false();
+            registryUtil.isValidVersionSpec("file:/tmp/x.tgz").should.be.false();
+            registryUtil.isValidVersionSpec("https://example.com/x.tgz").should.be.false();
+            registryUtil.isValidVersionSpec("user/repo").should.be.false();
+            registryUtil.isValidVersionSpec(undefined).should.be.false();
+        })
+    })
 });
