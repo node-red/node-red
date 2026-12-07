@@ -549,6 +549,39 @@ describe('file Nodes', function() {
             });
         });
 
+        it('should handle an error for a message queued behind a pending write', function(done) {
+            var flow = [{id:"fileNode1", type:"file", name: "fileNode", "filename":fileToTest, "appendNewline":false, "overwriteFile":"true", encoding:"setbymsg", wires: [["helperNode1"]]},
+                        {id:"helperNode1", type:"helper"}];
+            helper.load(fileNode, flow, function() {
+                var n1 = helper.getNode("fileNode1");
+                var n2 = helper.getNode("helperNode1");
+                var received = [];
+                n2.on("input", function(msg) {
+                    received.push(msg.payload);
+                    if (received.length === 2) {
+                        try {
+                            received.should.eql(["one","three"]);
+                            fs.readFileSync(fileToTest).toString().should.equal("three");
+                            fs.unlinkSync(fileToTest);
+                            var logEvents = helper.log().args.filter(function(evt) {
+                                return evt[0].type == "file" && evt[0].level === helper.log().ERROR;
+                            });
+                            logEvents.should.have.length(1);
+                            logEvents[0][0].msg.toString().should.match(/Encoding not recognized/);
+                            done();
+                        } catch(e) {
+                            done(e);
+                        }
+                    }
+                });
+                // The second and third messages are queued behind the first
+                // write and processed from its stream callback
+                n1.receive({payload:"one"});
+                n1.receive({payload:"two", encoding:"nosuchenc"});
+                n1.receive({payload:"three"});
+            });
+        });
+
         it('ignore a missing payload', function(done) {
             var flow = [{id:"fileNode1", type:"file", name: "fileNode", "filename":fileToTest, "appendNewline":true, "overwriteFile":false}];
             helper.load(fileNode, flow, function() {
