@@ -28,6 +28,7 @@ var Flow = NR_TEST_UTILS.require("@node-red/runtime/lib/flows/Flow");
 var flowUtils = NR_TEST_UTILS.require("@node-red/runtime/lib/flows/util");
 var flows = NR_TEST_UTILS.require("@node-red/runtime/lib/flows");
 var Node = NR_TEST_UTILS.require("@node-red/runtime/lib/nodes/Node");
+var credentials = NR_TEST_UTILS.require("@node-red/runtime/lib/nodes/credentials");
 var typeRegistry = NR_TEST_UTILS.require("@node-red/registry");
 
 describe('Subflow', function() {
@@ -810,6 +811,40 @@ describe('Subflow', function() {
 
             currentNodes["3"].should.have.a.property("received", "__VAL1__");
             await flow.stop()
+        });
+
+        it("does not write credential env values into the flow config", async function() {
+            var config = flowUtils.parseConfig([
+                {id:"t1",type:"tab"},
+                {id:"1",x:10,y:10,z:"t1",type:"subflow:sf1",wires:[], env: [{name: 'INST_KEY', type: 'cred'}]},
+                {id:"sf1",type:"subflow",name:"Subflow 2",info:"",env: [{name: 'TPL_KEY', type: 'cred'},{name: 'INST_KEY', type: 'cred'}],
+                    "in":[ {wires:[{id:"sf1-1"}]} ],
+                    "out":[]},
+                {id:"sf1-1",type:"test",z:"sf1",foo:"sf1.1",x:166,y:99,wires:[[]]}
+            ]);
+            var credentialsGet = sinon.stub(credentials, "get").callsFake(function(id) {
+                if (id === "sf1") { return { TPL_KEY: "template-secret", INST_KEY: "template-inst-secret" } }
+                if (id === "1") { return { INST_KEY: "instance-secret" } }
+            });
+            try {
+                var flow = Flow.create({
+                    getSetting: k=> process.env[k],
+                    handleError: (a,b,c) => { console.log(a,b,c); }
+                },config,config.flows["t1"]);
+
+                await flow.start();
+
+                var subflow = flow.subflowInstanceNodes["1"];
+                subflow.getSetting("TPL_KEY").should.eql("template-secret");
+                subflow.getSetting("INST_KEY").should.eql("instance-secret");
+
+                config.subflows["sf1"].env.forEach(e => e.should.not.have.property("value"));
+                config.flows["t1"].nodes["1"].env.forEach(e => e.should.not.have.property("value"));
+                config.flows["t1"].nodes["1"].env.forEach(e => e.should.not.have.property("ui"));
+                await flow.stop()
+            } finally {
+                credentialsGet.restore();
+            }
         });
 
         it("can access nested subflow env var", async function() {
