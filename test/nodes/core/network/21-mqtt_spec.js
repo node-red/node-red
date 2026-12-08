@@ -113,6 +113,26 @@ describe('MQTT Nodes', function () {
             }
         });
     });
+    it('should not modify Object.prototype when subscribing to an unsafe topic', function (done) {
+        const { flow } = buildBasicMQTTSendRecvFlow({ id: "mqtt.broker", name: "mqtt_broker", autoConnect: false }, { id: "mqtt.in", topic: "in_topic" }, { id: "mqtt.out", topic: "out_topic" });
+        helper.load(mqttNodes, flow, function () {
+            try {
+                const mqttBroker = helper.getNode("mqtt.broker");
+                mqttBroker.subscribe("__proto__", { qos: 0 }, function () { }, "pollutedRef");
+                mqttBroker.subscribe("constructor", { qos: 0 }, function () { }, "pollutedRef");
+                should.not.exist({}.pollutedRef);
+                should.not.exist(Object.pollutedRef);
+                Object.prototype.hasOwnProperty.call(mqttBroker.subscriptions, "__proto__").should.be.true();
+                Object.prototype.hasOwnProperty.call(mqttBroker.subscriptions, "constructor").should.be.true();
+                done();
+            } catch (err) {
+                done(err);
+            } finally {
+                delete Object.prototype.pollutedRef;
+                delete Object.pollutedRef;
+            }
+        });
+    });
 
     if (skipTests) {
         it('skipping MQTT tests. Set env var "NR_MQTT_TESTS=true" to enable. Requires a v5 capable broker running on localhost:1883.', function (done) {
