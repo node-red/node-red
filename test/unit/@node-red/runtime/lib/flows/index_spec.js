@@ -190,6 +190,17 @@ describe('flows/index', function() {
             });
         });
 
+        it('rejects a flow containing an unsafe node id', async function() {
+            var originalConfig = [
+                {id:"__proto__",x:10,y:10,z:"t1",type:"test",wires:[]},
+                {id:"t1",type:"tab"}
+            ];
+            flows.init({log:mockLog, settings:{},storage:storage});
+            await flows.setFlows(originalConfig).should.be.rejectedWith({code:"invalid_flow_id"});
+            credentialsClean.called.should.be.false();
+            storage.hasOwnProperty('conf').should.be.false();
+        });
+
         it('sets the full flow including credentials', function(done) {
             var originalConfig = [
                 {id:"t1-1",x:10,y:10,z:"t1",type:"test",wires:[]},
@@ -304,6 +315,19 @@ describe('flows/index', function() {
                 flows.getFlows().flows.should.eql(originalConfig);
                 done();
             });
+        });
+        it('does not load a flow config containing an unsafe node id', async function() {
+            var originalConfig = [
+                {id:"t1-1",x:10,y:10,z:"t1",type:"test",wires:[]},
+                {id:"constructor",type:"tab"}
+            ];
+            storage.getFlows = function() {
+                return Promise.resolve({flows:originalConfig});
+            }
+            flows.init({log:mockLog, settings:{},storage:storage});
+            await flows.load().should.be.rejectedWith({code:"invalid_flow_id"});
+            credentialsLoad.called.should.be.false();
+            should.not.exist(flows.getFlows());
         });
     });
 
@@ -661,11 +685,48 @@ describe('flows/index', function() {
 
         });
     })
+    describe('#getFlow', function() {
+        it('does not return credential env values or node credentials', async function() {
+            var originalConfig = [
+                {id:"t1",type:"tab",env:[{name:"TAB_KEY",type:"cred",value:"tab-secret"},{name:"TAB_STR",type:"str",value:"tab-str"}]},
+                {id:"t1-1",x:10,y:10,z:"t1",type:"subflow:sf1",wires:[],env:[{name:"KEY",type:"cred",value:"instance-secret"}]},
+                {id:"t1-2",x:10,y:10,z:"t1",type:"test",wires:[],credentials:{password:"node-secret"}},
+                {id:"sf1",type:"subflow",name:"Subflow",env:[{name:"KEY",type:"cred",value:"template-secret"},{name:"STR",type:"str",value:"sf-str"}]},
+                {id:"sf1-1",x:10,y:10,z:"sf1",type:"test",wires:[],env:[{name:"KEY",type:"cred",value:"sf-node-secret"}]}
+            ];
+            flows.init({log:mockLog, settings:{},storage:storage});
+            await flows.setFlows(originalConfig);
+
+            var tab = flows.getFlow("t1");
+            tab.env.should.eql([{name:"TAB_KEY",type:"cred"},{name:"TAB_STR",type:"str",value:"tab-str"}]);
+            var instance = tab.nodes.find(n => n.id === "t1-1");
+            instance.env.should.eql([{name:"KEY",type:"cred"}]);
+            var node = tab.nodes.find(n => n.id === "t1-2");
+            node.should.not.have.property("credentials");
+
+            var global = flows.getFlow("global");
+            var subflow = global.subflows.find(sf => sf.id === "sf1");
+            subflow.env.should.eql([{name:"KEY",type:"cred"},{name:"STR",type:"str",value:"sf-str"}]);
+            subflow.nodes[0].env.should.eql([{name:"KEY",type:"cred"}]);
+        });
+    })
     describe('#updateFlow', function() {
         it.skip("updateFlow");
     })
     describe('#removeFlow', function() {
         it.skip("removeFlow");
+        it('does not remove a flow using an inherited property name', async function() {
+            var originalConfig = [
+                {id:"t1-1",x:10,y:10,z:"t1",type:"test",wires:[]},
+                {id:"t1",type:"tab"}
+            ];
+            flows.init({log:mockLog, settings:{},storage:storage});
+            await flows.setFlows(originalConfig);
+            should.not.exist(flows.getFlow("constructor"));
+            should.not.exist(flows.getFlow("toString"));
+            await flows.removeFlow("constructor").should.be.rejectedWith({code:404});
+            await flows.updateFlow("constructor",{nodes:[]}).should.be.rejectedWith({code:404});
+        });
     })
     describe('#disableFlow', function() {
         it.skip("disableFlow");

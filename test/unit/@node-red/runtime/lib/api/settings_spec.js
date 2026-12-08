@@ -58,7 +58,7 @@ describe("runtime-api/settings", function() {
                 },
                 library: {getLibraries: () => ["lib1"] },
                 storage: {},
-                telemetry: { isEnabled: () => true }
+                telemetry: { isEnabled: () => true, isLocked: () => false }
             })
             return settings.getRuntimeSettings({}).then(result => {
                 result.should.have.property("httpNodeRoot","testHttpNodeRoot");
@@ -72,6 +72,8 @@ describe("runtime-api/settings", function() {
                 result.should.not.have.property("user");
                 result.should.have.property("externalModules");
                 result.externalModules.should.eql({palette:{allowInstall:false, allowUpload: false}});
+                result.should.have.property("telemetryEnabled",true);
+                result.should.not.have.property("telemetryLocked");
 
             })
         });
@@ -98,7 +100,7 @@ describe("runtime-api/settings", function() {
                 },
                 library: {getLibraries: () => { ["lib1"]} },
                 storage: {},
-                telemetry: { isEnabled: () => true }
+                telemetry: { isEnabled: () => true, isLocked: () => false }
             })
             return settings.getRuntimeSettings({
                 user: {
@@ -148,7 +150,7 @@ describe("runtime-api/settings", function() {
                         getGlobalGitUser: () => {return {name:'foo',email:'foo@example.com'}}
                     }
                 },
-                telemetry: { isEnabled: () => true }
+                telemetry: { isEnabled: () => true, isLocked: () => false }
             })
             return settings.getRuntimeSettings({
                 user: {
@@ -200,13 +202,21 @@ describe("runtime-api/settings", function() {
                 library: {getLibraries: () => { ["lib1"]} },
                 storage: {
                     projects: {
-                        getActiveProject: () => 'test-active-project',
+                        getActiveProject: () => ({
+                            name: 'test-active-project',
+                            credentialSecret: 'project-secret',
+                            path: '/home/user/.node-red/projects/test-active-project',
+                            export: () => ({
+                                name: 'test-active-project',
+                                git: { remotes: { origin: { fetch: 'https://user:token@example.com/repo.git' } } }
+                            })
+                        }),
                         getFlowFilename:  () => 'test-flow-file',
                         getCredentialsFilename:  () => 'test-creds-file',
                         getGlobalGitUser: () => {return {name:'foo',email:'foo@example.com'}}
                     }
                 },
-                telemetry: { isEnabled: () => true }
+                telemetry: { isEnabled: () => true, isLocked: () => false }
             })
             return settings.getRuntimeSettings({
                 user: {
@@ -217,7 +227,9 @@ describe("runtime-api/settings", function() {
                     private: "secret"
                 }
             }).then(result => {
-                result.should.have.property("project","test-active-project");
+                result.should.have.property("project",{name:"test-active-project"});
+                JSON.stringify(result).should.not.containEql("project-secret");
+                JSON.stringify(result).should.not.containEql("token@example.com");
                 result.should.not.have.property("files");
                 result.should.have.property("git");
                 result.git.should.have.property("globalUser",{name:'foo',email:'foo@example.com'});
@@ -255,7 +267,7 @@ describe("runtime-api/settings", function() {
                         getGlobalGitUser: () => {return {name:'foo',email:'foo@example.com'}}
                     }
                 },
-                telemetry: { isEnabled: () => true }
+                telemetry: { isEnabled: () => true, isLocked: () => false }
             })
             return settings.getRuntimeSettings({
                 user: {
@@ -307,7 +319,7 @@ describe("runtime-api/settings", function() {
                         getGlobalGitUser: () => {return {name:'foo',email:'foo@example.com'}}
                     }
                 },
-                telemetry: { isEnabled: () => true }
+                telemetry: { isEnabled: () => true, isLocked: () => false }
             })
             return settings.getRuntimeSettings({
                 user: {
