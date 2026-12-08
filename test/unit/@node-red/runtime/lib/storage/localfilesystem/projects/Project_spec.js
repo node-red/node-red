@@ -134,6 +134,141 @@ describe("storage/localfilesystem/projects/Project", function() {
         });
     });
 
+    describe("symlinks", function() {
+        var outsideFile = path.join(userDir,"secret.txt");
+        var project;
+        before(function() {
+            if (process.platform === "win32") {
+                // Creating symlinks on Windows requires extra privileges
+                this.skip();
+            }
+        });
+        beforeEach(async function() {
+            await fs.remove(userDir);
+            await fs.ensureDir(projectDir);
+            fs.writeFileSync(outsideFile,"secret");
+            writeFile("package.json",JSON.stringify({ name: "test-project" }));
+            writeFile("inside.txt","inside");
+            Projects.init(mockSettings, mockRuntime);
+        });
+        afterEach(async function() {
+            await fs.remove(userDir);
+        });
+
+        it("reads files and symlinks that stay inside the project", async function() {
+            await fs.ensureDir(path.join(projectDir,"sub"));
+            fs.symlinkSync("inside.txt",path.join(projectDir,"link.txt"));
+            fs.symlinkSync("../inside.txt",path.join(projectDir,"sub","link.txt"));
+            project = await Projects.load(projectDir);
+            (await project.getFile("inside.txt","_")).should.equal("inside");
+            (await project.getFile("link.txt","_")).should.equal("inside");
+            (await project.getFile("sub/link.txt","_")).should.equal("inside");
+        });
+
+        it("rejects reading a symlink that leads outside the project", async function() {
+            fs.symlinkSync("../../secret.txt",path.join(projectDir,"relative-link.txt"));
+            fs.symlinkSync(outsideFile,path.join(projectDir,"absolute-link.txt"));
+            project = await Projects.load(projectDir);
+            await project.getFile("relative-link.txt","_").should.be.rejectedWith({code:"invalid_file_name"});
+            await project.getFile("absolute-link.txt","_").should.be.rejectedWith({code:"invalid_file_name"});
+        });
+
+        it("rejects reading through a symlinked directory that leads outside the project", async function() {
+            fs.symlinkSync(userDir,path.join(projectDir,"dir-link"));
+            project = await Projects.load(projectDir);
+            await project.getFile("dir-link/secret.txt","_").should.be.rejectedWith({code:"invalid_file_name"});
+        });
+
+        it("rejects a dangling symlink", async function() {
+            fs.symlinkSync(path.join(userDir,"does-not-exist.txt"),path.join(projectDir,"dangling.txt"));
+            project = await Projects.load(projectDir);
+            await project.checkFile("dangling.txt").should.be.rejectedWith({code:"invalid_file_name"});
+            fs.existsSync(path.join(userDir,"does-not-exist.txt")).should.be.false();
+        });
+
+        it("allows files that do not exist yet", async function() {
+            project = await Projects.load(projectDir);
+            var realPath = await project.checkFile(path.join(projectDir,"new.json"));
+            realPath.should.equal(path.join(fs.realpathSync(projectDir),"new.json"));
+        });
+
+        it("does not load a README.md that leads outside the project", async function() {
+            fs.symlinkSync("../../secret.txt",path.join(projectDir,"README.md"));
+            project = await Projects.load(projectDir);
+            project.export().description.should.equal("");
+        });
+
+        it("does not load a package.json that leads outside the project", async function() {
+            fs.writeFileSync(outsideFile,JSON.stringify({ name: "secret", description: "secret" }));
+            fs.removeSync(path.join(projectDir,"package.json"));
+            fs.symlinkSync("../../secret.txt",path.join(projectDir,"package.json"));
+            project = await Projects.load(projectDir);
+            should.not.exist(project.export().summary);
+        });
+
+        describe("writing project files", function() {
+            var outsideDir = path.join(userDir,"outside");
+            beforeEach(async function() {
+                await fs.ensureDir(outsideDir);
+                fs.symlinkSync(outsideDir,path.join(projectDir,"dir-link"));
+            });
+            function shouldRejectWith(promise, reason) {
+                return promise.then(function() {
+                    throw new Error("expected promise to be rejected");
+                }, function(err) {
+                    err.should.eql(reason);
+                });
+            }
+
+            it("rejects initialising flow files through a symlinked directory", async function() {
+                project = await Projects.load(projectDir);
+                await project.initialise(null,{ files: { flow: "dir-link/flows.json", credentials: "dir-link/flows_cred.json" } }).should.be.rejectedWith({code:"invalid_file_name"});
+                fs.existsSync(path.join(outsideDir,"flows.json")).should.be.false();
+                fs.existsSync(path.join(outsideDir,"flows_cred.json")).should.be.false();
+            });
+
+            it("rejects updating the package file through a symlinked directory", async function() {
+                project = await Projects.load(projectDir);
+                await shouldRejectWith(project.update(null,{ files: { package: "dir-link/package.json" } }), "Invalid package file: dir-link/package.json");
+                fs.existsSync(path.join(outsideDir,"package.json")).should.be.false();
+            });
+
+            it("rejects updating the flow file through a symlinked directory", async function() {
+                project = await Projects.load(projectDir);
+                await shouldRejectWith(project.update(null,{ files: { flow: "dir-link/flows.json" } }), "Invalid flow file: dir-link/flows.json");
+            });
+
+            it("rejects updating the credentials file through a symlinked directory", async function() {
+                project = await Projects.load(projectDir);
+                await shouldRejectWith(project.update(null,{ files: { credentials: "dir-link/flows_cred.json" } }), "Invalid credentials file: dir-link/flows_cred.json");
+            });
+
+            it("does not write a README.md through a symlinked project root", async function() {
+                fs.writeFileSync(path.join(outsideDir,"package.json"),JSON.stringify({ name: "test-project" }));
+                fs.writeFileSync(path.join(outsideDir,"README.md"),"original");
+                Projects.init(Object.assign({}, mockSettings, {
+                    editorTheme: { projects: { workflow: { mode: "manual" } } },
+                    getUserSettings: function() { return {} },
+                    get: function() { return { projects: { "test-project": { rootPath: "dir-link/" } } } }
+                }), mockRuntime);
+                project = await Projects.load(projectDir);
+                await project.update(null,{ description: "changed" });
+                fs.readFileSync(path.join(outsideDir,"README.md"),"utf8").should.equal("original");
+            });
+
+            it("writes a README.md inside the project", async function() {
+                writeFile("README.md","original");
+                Projects.init(Object.assign({}, mockSettings, {
+                    editorTheme: { projects: { workflow: { mode: "manual" } } },
+                    getUserSettings: function() { return {} }
+                }), mockRuntime);
+                project = await Projects.load(projectDir);
+                await project.update(null,{ description: "changed" });
+                readFile("README.md").should.equal("changed");
+            });
+        });
+    });
+
     describe("project names", function() {
         beforeEach(async function() {
             await fs.remove(userDir);
@@ -207,6 +342,51 @@ describe("storage/localfilesystem/projects/Project", function() {
             await fs.ensureDir(dir);
             await Projects.delete(null, dir).should.be.rejectedWith({code:"invalid_project_name"});
             fs.existsSync(dir).should.be.true();
+        });
+    });
+
+    describe("update remotes", function() {
+        var project;
+        var updateSettings = Object.assign({}, mockSettings, {
+            editorTheme: { projects: { workflow: { mode: "manual" } } },
+            getUserSettings: function() { return {} }
+        });
+
+        beforeEach(async function() {
+            if (!gitAvailable) {
+                this.skip();
+                return;
+            }
+            this.timeout(20000);
+            await fs.remove(userDir);
+            await fs.ensureDir(projectDir);
+            git(["init"]);
+            git(["remote","add","origin","http://example.com/existing.git"]);
+            writeFile("package.json",JSON.stringify({ name: "test-project", "node-red": { settings: {} } }));
+            Projects.init(updateSettings, mockRuntime);
+            project = await Projects.load(projectDir);
+        });
+
+        afterEach(async function() {
+            await fs.remove(userDir);
+        });
+
+        it("does not leave a rejection unhandled when adding a remote that already exists", async function() {
+            var unhandled = null;
+            var onUnhandled = function(err) { unhandled = err; };
+            var mochaListeners = process.listeners("unhandledRejection");
+            process.removeAllListeners("unhandledRejection");
+            process.on("unhandledRejection", onUnhandled);
+            try {
+                await project.update(null, { git: { remotes: { origin: { url: "http://example.com/other.git" } } } });
+                // Give any orphaned git promise time to settle
+                await new Promise(resolve => setTimeout(resolve, 500));
+            } finally {
+                process.removeListener("unhandledRejection", onUnhandled);
+                mochaListeners.forEach(l => process.on("unhandledRejection", l));
+            }
+            should.not.exist(unhandled);
+            git(["remote","get-url","origin"]).trim().should.eql("http://example.com/existing.git");
         });
     });
 
