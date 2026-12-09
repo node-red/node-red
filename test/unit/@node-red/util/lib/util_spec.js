@@ -1598,6 +1598,36 @@ describe("@node-red/util/util", function() {
                 resultJson.should.have.property("data");
                 resultJson.data.should.have.property("message","[Type not serializable]")
             });
+            it('truncates top-level large plain object keys to maxLength', function() {
+                const large = {};
+                for (let i = 0; i < 10; i++) {
+                    large["k" + i] = i;
+                }
+                const result = util.encodeObject({msg: large}, {maxLength: 6});
+                result.format.should.eql("Object");
+                const resultJson = JSON.parse(result.msg);
+                resultJson.should.eql({
+                    __enc__: true,
+                    type: "object",
+                    data: {k0: 0, k1: 1, k2: 2, k3: 3, k4: 4, k5: 5},
+                    length: 10
+                });
+            });
+            it('truncates nested large plain and null-prototype object keys to maxLength', function() {
+                const nested = Object.create(null);
+                for (let i = 0; i < 10; i++) {
+                    nested["n" + i] = i;
+                }
+                const result = util.encodeObject({msg: {nested: nested}}, {maxLength: 6});
+                result.format.should.eql("Object");
+                const resultJson = JSON.parse(result.msg);
+                resultJson.nested.should.eql({
+                    __enc__: true,
+                    type: "object",
+                    data: {n0: 0, n1: 1, n2: 2, n3: 3, n4: 4, n5: 5},
+                    length: 10
+                });
+            });
         });
     });
 
