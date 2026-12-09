@@ -233,4 +233,25 @@ describe('TCP in Node', function() {
         testTCP1(flow, ["foo"], [Buffer("foo").toString('base64')], done);
     });
 
+    it('should handle null payload on tcp request without crashing', function(done) {
+        reply_data = ["ok"];
+        var flow = [
+            {id:"n1", type:"tcp request", server:"localhost", port:server_port, out:"time", ret:"string", splitc:"50", name:"", wires:[["n2"]]},
+            {id:"n2", type:"helper"}
+        ];
+        helper.load(tcpinNode, flow, function() {
+            var n1 = helper.getNode("n1");
+            var n2 = helper.getNode("n2");
+            n2.on("input", function(msg) {
+                try {
+                    msg.should.have.property("payload", "ok");
+                    done();
+                } catch (err) {
+                    done(err);
+                }
+            });
+            n1.receive({payload: null});
+        });
+    });
+
 });
