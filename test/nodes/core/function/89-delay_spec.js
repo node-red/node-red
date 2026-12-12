@@ -15,6 +15,7 @@
  **/
 
 var should = require("should");
+var sinon = require("sinon");
 
 var delayNode = require("nr-test-utils").require("@node-red/nodes/core/function/89-delay.js");
 var helper = require("node-red-node-test-helper");
@@ -615,6 +616,39 @@ describe('delay Node', function() {
             delayNode1.receive({payload:4,topic:"A"});  //  and nothing on second
         });
     });
+
+    for (const pauseType of ["queue", "timed"]) {
+        it("keeps sending topic messages after a rate change (" + pauseType + ")", async function() {
+            const clock = sinon.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+            try {
+                await helper.load(delayNode, [
+                    {
+                        id: "delayNode", type: "delay", pauseType, rate: 1, nbRateUnits: 1,
+                        rateUnits: "second", allowrate: true, wires: [["out"]]
+                    },
+                    { id: "out", type: "helper", wires: [] }
+                ]);
+                const delay = helper.getNode("delayNode");
+                const received = [];
+                helper.getNode("out").on("input", msg => received.push(msg.payload));
+
+                delay.receive({ topic: "A", payload: "new rate", rate: 20 });
+                delay.receive({ topic: "B", payload: "queued" });
+                await clock.tickAsync(20);
+                received.should.eql(pauseType === "queue" ? ["new rate"] : ["new rate", "queued"]);
+
+                await clock.tickAsync(40);
+                received.should.eql(["new rate", "queued"]);
+
+                delay.receive({ topic: "A", payload: "after idle" });
+                await clock.tickAsync(20);
+                received.should.eql(["new rate", "queued", "after idle"]);
+            } finally {
+                await helper.unload();
+                clock.restore();
+            }
+        });
+    }
 
     it('can flush delay queue', function(done) {
         this.timeout(2000);
