@@ -17,7 +17,7 @@
 const should = require("should");
 const NR_TEST_UTILS = require("nr-test-utils");
 const util = NR_TEST_UTILS.require("@node-red/runtime/lib/storage/localfilesystem/util");
-const { mkdtemp, readFile, writeFile: writeFileAsync, symlink, lstat } = require('fs/promises');
+const { mkdtemp, readFile, writeFile: writeFileAsync, symlink, lstat, chmod } = require('fs/promises');
 const { join } = require('path');
 const { tmpdir } = require('os');
 
@@ -59,6 +59,42 @@ describe('storage/localfilesystem/util', function() {
             result.should.equal('new content')
             const stat = await lstat(testFile)
             stat.isSymbolicLink().should.be.false()
+        })
+        it('creates files readable only by the owner', async function () {
+            if (process.platform === 'win32') {
+                // POSIX file modes are not supported on Windows
+                this.skip()
+            }
+            const testDirectory = await mkdtemp(join(tmpdir(), 'nr-test-'))
+            const testFile = join(testDirectory, '.sessions.json')
+            const originalUmask = process.umask(0o022)
+            try {
+                await util.writeFile(testFile, '{}')
+            } finally {
+                process.umask(originalUmask)
+            }
+            const stat = await lstat(testFile)
+            should(stat.mode & 0o777).equal(0o600)
+        })
+        it('restricts the mode of an existing file and its backup', async function () {
+            if (process.platform === 'win32') {
+                // POSIX file modes are not supported on Windows
+                this.skip()
+            }
+            const testDirectory = await mkdtemp(join(tmpdir(), 'nr-test-'))
+            const testFile = join(testDirectory, 'flows_cred.json')
+            const testBackupFile = join(testDirectory, '.flows_cred.json.backup')
+            await writeFileAsync(testFile, 'original')
+            await chmod(testFile, 0o644)
+
+            await util.writeFile(testFile, 'new content', testBackupFile)
+
+            const backup = await readFile(testBackupFile, { encoding: 'utf-8' })
+            backup.should.equal('original')
+            const fileStat = await lstat(testFile)
+            should(fileStat.mode & 0o777).equal(0o600)
+            const backupStat = await lstat(testBackupFile)
+            should(backupStat.mode & 0o777).equal(0o600)
         })
     })
     describe('parseJSON', function() {
