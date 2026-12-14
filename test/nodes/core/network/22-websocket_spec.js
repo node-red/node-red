@@ -381,7 +381,9 @@ describe('websocket Node', function() {
         it('should connect to server', function(done) {
             var flow = [
                 { id: "server", type: "websocket-listener", path: "/ws" },
-                { id: "n2", type: "websocket-client", path: getWsUrl("/ws") }];
+                { id: "n2", type: "websocket-client", path: getWsUrl("/ws") },
+                { id: "n3", type: "websocket out", client: "n2" }
+            ];
             helper.load(websocketNode, flow, function() {
                 getSocket('server').on('connection', function(sock) {
                     done();
@@ -393,7 +395,8 @@ describe('websocket Node', function() {
         it('should initiate with subprotocol', function(done) {
             var flow = [
                 { id: "server", type: "websocket-listener", path: "/ws" },
-                { id: "n2", type: "websocket-client", path: getWsUrl("/ws"), subprotocol: "testprotocol" }];
+                { id: "n2", type: "websocket-client", path: getWsUrl("/ws"), subprotocol: "testprotocol" },
+                { id: "n3", type: "websocket out", client: "n2" }];
             helper.load(websocketNode, flow, function() {
                 getSocket('server').on('connection', function (sock) {
                     sock.should.have.property("protocol", "testprotocol")
@@ -405,7 +408,8 @@ describe('websocket Node', function() {
         it('should close on delete', function(done) {
             var flow = [
                 { id: "server", type: "websocket-listener", path: "/ws" },
-                { id: "n2", type: "websocket-client", path: getWsUrl("/ws") }];
+                { id: "n2", type: "websocket-client", path: getWsUrl("/ws") },
+                { id: "n3", type: "websocket out", client: "n2" }];
             helper.load(websocketNode, flow, function() {
                 getSocket('server').on('connection', function(sock) {
                     sock.on('close', function() {
@@ -527,6 +531,60 @@ describe('websocket Node', function() {
                 getSocket("n1").on('open', function(){
                     helper.getNode("n3").send({
                         text: "hello"
+                    });
+                });
+            });
+        });
+
+        it('should keep a single connection when in and out share a client', function(done) {
+            var flow = [
+                { id: "server", type: "websocket-listener", path: "/ws" },
+                { id: "client", type: "websocket-client", path: getWsUrl("/ws") },
+                { id: "out1", type: "websocket out", client: "client" },
+                { id: "in1", type: "websocket in", client: "client", wires: [[]] }
+            ];
+            helper.load(websocketNode, flow, function() {
+                var opens = 0;
+                getSocket('server').on('connection', function() {
+                    opens++;
+                });
+                setTimeout(function() {
+                    try {
+                        opens.should.equal(1);
+                        Object.keys(helper.getNode("server")._clients).should.have.length(1);
+                        done();
+                    } catch (err) {
+                        done(err);
+                    }
+                }, 200);
+            });
+        });
+
+        it('should not add a connection when the client flow is redeployed', function(done) {
+            var flow = [
+                { id: "server", type: "websocket-listener", path: "/ws" },
+                { id: "client", type: "websocket-client", path: getWsUrl("/ws") },
+                { id: "out1", type: "websocket out", client: "client" },
+                { id: "in1", type: "websocket in", client: "client", wires: [[]] }
+            ];
+            helper.load(websocketNode, flow, function() {
+                getSocket('server').on('connection', function() {
+                    helper.setFlows(flow, "full", {}).then(function() {
+                        var opens = 0;
+                        getSocket('server').on('connection', function() {
+                            opens++;
+                        });
+                        setTimeout(function() {
+                            try {
+                                opens.should.equal(1);
+                                Object.keys(helper.getNode("server")._clients).should.have.length(1);
+                                done();
+                            } catch (err) {
+                                done(err);
+                            }
+                        }, 300);
+                    }).catch(function(err) {
+                        done(err);
                     });
                 });
             });
