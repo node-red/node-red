@@ -648,6 +648,36 @@ describe('delay Node', function() {
                 clock.restore();
             }
         });
+        it("restores the configured topic interval on reset (" + pauseType + ")", async function() {
+            const clock = sinon.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+            try {
+                await helper.load(delayNode, [
+                    {
+                        id: "delayNode", type: "delay", pauseType, rate: 1, nbRateUnits: 1,
+                        rateUnits: "second", allowrate: true, wires: [["out"]]
+                    },
+                    { id: "out", type: "helper", wires: [] }
+                ]);
+                const delay = helper.getNode("delayNode");
+                const received = [];
+                helper.getNode("out").on("input", msg => received.push(msg.payload));
+
+                delay.receive({ topic: "A", payload: "new rate", rate: 20 });
+                await clock.tickAsync(40);
+                received.should.eql(["new rate"]);
+
+                delay.receive({ reset: true });
+                delay.receive({ topic: "A", payload: "after reset" });
+                await clock.tickAsync(999);
+                received.should.eql(["new rate"]);
+
+                await clock.tickAsync(1);
+                received.should.eql(["new rate", "after reset"]);
+            } finally {
+                await helper.unload();
+                clock.restore();
+            }
+        });
     }
 
     it('can flush delay queue', function(done) {
