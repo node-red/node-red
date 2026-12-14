@@ -357,6 +357,37 @@ describe('red/runtime/nodes/credentials', function() {
                 });
             });
         });
+        async function exportUnchangedCredentials(initialCredentials) {
+            credentials.init(runtime);
+            await credentials.load(initialCredentials);
+            await credentials.add("node",{user1:"def",password1:"456"});
+            const firstExport = await credentials.export();
+            // Re-add the identical credentials - as happens when the same
+            // flows+credentials are redeployed via the admin api
+            await credentials.add("node",{user1:"def",password1:"456"});
+            credentials.dirty().should.be.false();
+            const secondExport = await credentials.export();
+            for (const result of [firstExport, secondExport]) {
+                result.should.have.only.keys("$");
+                credentials.init(runtime);
+                await credentials.load(result);
+                credentials.get("node").should.eql({user1:"def",password1:"456"});
+            }
+        }
+        it('encrypts unchanged credentials on re-export - user key, no existing credentials', async function() {
+            settings = { credentialSecret: "e3a36f47f005bf2aaa51ce3fc6fcaafd79da8d03f2b1a9281f8fb0a285e6255a" };
+            await exportUnchangedCredentials({});
+        });
+        it('encrypts unchanged credentials on re-export - default key, no existing credentials', async function() {
+            settings = {};
+            await exportUnchangedCredentials({});
+            settings.should.have.a.property("_credentialSecret");
+        });
+        it('does not revert to originally loaded credentials on re-export', async function() {
+            settings = { credentialSecret: "e3a36f47f005bf2aaa51ce3fc6fcaafd79da8d03f2b1a9281f8fb0a285e6255a" };
+            // {"node":{user1:"abc",password1:"123"}}
+            await exportUnchangedCredentials({"$":"5b89d8209b5158a3c313675561b1a5b5phN1gDBe81Zv98KqS/hVDmc9EKvaKqRIvcyXYvBlFNzzzJtvN7qfw06i"});
+        });
         it('uses user key - when settings are otherwise unavailable', function(done) {
             var runtime = {
                 log: log,

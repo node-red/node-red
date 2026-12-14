@@ -135,5 +135,38 @@ describe("runtime-api/diagnostics", function() {
 
     });
 
+    describe("get - editorTheme", function() {
+        before(function() {
+            diagnostics.init({
+                isStarted: () => true,
+                nodes: { getNodeList: () => [] },
+                library: {
+                    getLibraries: () => [{ id: "corp", label: "Corp flows", user: false, type: "my-library-source" }]
+                },
+                settings: {
+                    version: "7.7.7",
+                    available: () => true,
+                    editorTheme: {
+                        page: { title: "My Node-RED" },
+                        library: {
+                            enabled: true,
+                            sources: [{ id: "corp", type: "my-library-source", label: "Corp flows", bucket: "corp-flows", token: "super-duper-secret" }]
+                        }
+                    }
+                },
+                log: mockLog()
+            });
+        })
+        it("sanitises library sources", function() {
+            return diagnostics.get({scope:"fake_scope"}).then(result => {
+                const editorTheme = result.runtime.settings.editorTheme;
+                editorTheme.should.have.property('page', { title: "My Node-RED" });
+                editorTheme.library.should.have.property('enabled', true);
+                editorTheme.library.sources.should.eql([{ id: "corp", label: "Corp flows", user: false, type: "my-library-source" }]);
+                JSON.stringify(result).should.not.containEql("super-duper-secret");
+            })
+        })
+    });
+
 
 });
