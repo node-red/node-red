@@ -305,6 +305,75 @@ describe("externalModules api", function() {
                 err[0].error.should.have.property("code","module_not_allowed");
             }
         })
+
+        it("reports install fail - node: prefixed built-in module disallowed", async function() {
+            externalModules.init({userDir: homeDir, get:()=>{}, set:()=>{}, externalModules: {
+                modules: {
+                    denyList: ['child_process']
+                }
+            }});
+            externalModules.register("function", "libs");
+            try {
+                await externalModules.checkFlowDependencies([
+                    {type: "function", libs:[{module: "node:child_process"}]}
+                ])
+                throw new Error("checkFlowDependencies did not reject after install fail")
+            } catch(err) {
+                exec.run.called.should.be.false();
+                err.should.have.length(1);
+                err[0].error.should.have.property("code","module_not_allowed");
+            }
+        })
+
+        it("reports install fail - invalid version spec", async function() {
+            externalModules.init({userDir: homeDir, get:()=>{}, set:()=>{}, externalModules: {
+                modules: {
+                    allowList: ['newmod'],
+                    denyList: ['*']
+                }
+            }});
+            externalModules.register("function", "libs");
+            try {
+                await externalModules.checkFlowDependencies([
+                    {type: "function", libs:[
+                        {module: "newmod@file:/tmp/evil.tgz"},
+                        {module: "newmod2@npm:evil-pkg@1"},
+                        {module: "newmod3@git+https://example.com/evil.git"}
+                    ]}
+                ])
+                throw new Error("checkFlowDependencies did not reject after install fail")
+            } catch(err) {
+                exec.run.called.should.be.false();
+                err.should.have.length(3);
+                err.forEach(e => e.error.should.have.property("code","install_not_allowed"));
+            }
+        })
+
+        it("installs modules with a valid version spec", async function() {
+            externalModules.init({userDir: homeDir, get:()=>{}, set:()=>{}});
+            externalModules.register("function", "libs");
+            await externalModules.checkFlowDependencies([
+                {type: "function", libs:[{module: "foo@^1.2.3"}]}
+            ])
+            exec.run.calledOnce.should.be.true();
+            exec.run.lastCall.args[1].should.containEql("foo@^1.2.3");
+        })
+
+        it("reports install fail - path traversal in module name", async function() {
+            externalModules.init({userDir: homeDir, get:()=>{}, set:()=>{}});
+            externalModules.register("function", "libs");
+            try {
+                await externalModules.checkFlowDependencies([
+                    {type: "function", libs:[{module: "@org/pkg/../../../../above.js"}]}
+                ])
+                throw new Error("checkFlowDependencies did not reject after install fail")
+            } catch(err) {
+                exec.run.called.should.be.false();
+                err.should.have.length(1);
+                err[0].module.should.have.property("module","@org/pkg/../../../../above.js");
+                err[0].error.should.have.property("code","module_not_allowed");
+            }
+        })
     })
     describe("require", async function() {
         it("requires built-in modules", async function() {
@@ -333,6 +402,72 @@ describe("externalModules api", function() {
                 throw new Error("require did not reject after fail")
             } catch(err) {
                 err.should.have.property("code","module_not_allowed");
+            }
+        })
+
+        it("requires a subpath of an allowed external module", async function() {
+            await setupExternalModulesPackage({"fake-pkg": "1.0.0"});
+            const packageDir = path.join(homeDir,"node_modules","fake-pkg");
+            await fs.outputFile(path.join(packageDir,"package.json"),`{"name":"fake-pkg","version":"1.0.0"}`);
+            await fs.outputFile(path.join(packageDir,"lib","extra.js"),"module.exports = 'extra';\n");
+            externalModules.init({userDir: homeDir, get:()=>{}, set:()=>{}, externalModules: {
+                modules: {
+                    allowList: ['fake-pkg'],
+                    denyList: ['*']
+                }
+            }});
+            await externalModules.checkFlowDependencies([]);
+            externalModules.require("fake-pkg/lib/extra.js").should.equal("extra");
+        })
+
+        it("rejects disallowed built-in modules using node: prefix, version or subpath", async function() {
+            externalModules.init({userDir: homeDir, get:()=>{}, set:()=>{}, externalModules: {
+                modules: {
+                    denyList: ['child_process','fs']
+                }
+            }});
+            for (const name of ["node:child_process", "child_process@1", "fs/promises", "node:fs/promises"]) {
+                try {
+                    await externalModules.require(name)
+                    throw new Error("require did not reject "+name)
+                } catch(err) {
+                    err.should.have.property("code","module_not_allowed");
+                }
+            }
+        })
+
+        it("rejects disallowed modules using a subpath", async function() {
+            await setupExternalModulesPackage({"lodash": "1.0.0"});
+            externalModules.init({userDir: homeDir, get:()=>{}, set:()=>{}, externalModules: {
+                modules: {
+                    denyList: ['lodash']
+                }
+            }});
+            await externalModules.checkFlowDependencies([]);
+            try {
+                await externalModules.require("lodash/extra.js")
+                throw new Error("require did not reject after fail")
+            } catch(err) {
+                err.should.have.property("code","module_not_allowed");
+            }
+        })
+
+        it("rejects module paths that escape the module directory", async function() {
+            await setupExternalModulesPackage({"@org/pkg": "1.0.0", "lodash": "1.0.0"});
+            externalModules.init({userDir: homeDir, get:()=>{}, set:()=>{}, externalModules: {
+                modules: {
+                    allowList: ['@org/*', 'lodash*'],
+                    denyList: ['*']
+                }
+            }});
+            await externalModules.checkFlowDependencies([]);
+            for (const name of ["@org/pkg/../../../../above.js", "lodash/../../secret.js", "lodash/./x.js", "../x", "lodash//x.js"]) {
+                try {
+                    await externalModules.require(name)
+                    throw new Error("require did not reject "+name)
+                } catch(err) {
+                    err.should.have.property("code","module_not_allowed");
+                }
             }
         })
     })
@@ -395,6 +530,57 @@ describe("externalModules api", function() {
                 throw new Error("import did not reject after fail")
             } catch(err) {
                 err.should.have.property("code","module_not_allowed");
+            }
+        })
+
+        it("rejects disallowed built-in modules using node: prefix, version or subpath", async function() {
+            externalModules.init({userDir: homeDir, get:()=>{}, set:()=>{}, externalModules: {
+                modules: {
+                    denyList: ['child_process','fs']
+                }
+            }});
+            for (const name of ["node:child_process", "child_process@1", "fs/promises", "node:fs/promises"]) {
+                try {
+                    await externalModules.import(name)
+                    throw new Error("import did not reject "+name)
+                } catch(err) {
+                    err.should.have.property("code","module_not_allowed");
+                }
+            }
+        })
+
+        it("rejects disallowed modules using a subpath", async function() {
+            await setupExternalModulesPackage({"lodash": "1.0.0"});
+            externalModules.init({userDir: homeDir, get:()=>{}, set:()=>{}, externalModules: {
+                modules: {
+                    denyList: ['lodash']
+                }
+            }});
+            await externalModules.checkFlowDependencies([]);
+            try {
+                await externalModules.import("lodash/extra.js")
+                throw new Error("import did not reject after fail")
+            } catch(err) {
+                err.should.have.property("code","module_not_allowed");
+            }
+        })
+
+        it("rejects module paths that escape the module directory", async function() {
+            await setupExternalModulesPackage({"@org/pkg": "1.0.0", "lodash": "1.0.0"});
+            externalModules.init({userDir: homeDir, get:()=>{}, set:()=>{}, externalModules: {
+                modules: {
+                    allowList: ['@org/*', 'lodash*'],
+                    denyList: ['*']
+                }
+            }});
+            await externalModules.checkFlowDependencies([]);
+            for (const name of ["@org/pkg/../../../../above.js", "lodash/../../secret.js", "lodash/./x.js", "../x", "lodash//x.js"]) {
+                try {
+                    await externalModules.import(name)
+                    throw new Error("import did not reject "+name)
+                } catch(err) {
+                    err.should.have.property("code","module_not_allowed");
+                }
             }
         })
     })

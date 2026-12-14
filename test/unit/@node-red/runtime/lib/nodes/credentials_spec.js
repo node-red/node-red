@@ -85,7 +85,7 @@ describe('red/runtime/nodes/credentials', function() {
         }).then(function() {
             credentials.dirty().should.be.true();
             return credentials.export().then(function(exported) {
-                exported.should.eql(creds);
+                exported.should.eql({"a":{"b":1,"c":2},"b":{"foo":"bar"}});
                 credentials.dirty().should.be.false();
             })
         });
@@ -197,6 +197,61 @@ describe('red/runtime/nodes/credentials', function() {
             done();
         });
     });
+    it('extract ignores credentials for nodes with unsafe ids', function() {
+        credentials.init({
+            log: log,
+            settings: encryptionDisabledSettings,
+            nodes: { getType: () => undefined }
+        });
+        return credentials.load({}).then(function() {
+            sinon.spy(log,"warn");
+            try {
+                ["__proto__","constructor","prototype"].forEach(function(id) {
+                    var node = {id:id,type:"unknown-type",credentials:{pollutedCred:{user:"admin",scope:"*"}}};
+                    credentials.extract(node);
+                    should.not.exist(node.credentials);
+                });
+                log.warn.callCount.should.equal(3);
+                should.not.exist({}.pollutedCred);
+                should.not.exist(credentials.get("__proto__"));
+                should.not.exist(credentials.get("constructor"));
+                should.not.exist(credentials.get("pollutedCred"));
+                credentials.dirty().should.be.false();
+            } finally {
+                delete Object.prototype.pollutedCred;
+                log.warn.restore();
+            }
+        });
+    });
+    it('extract ignores unsafe credential names', function() {
+        credentials.init({
+            log: log,
+            settings: encryptionDisabledSettings,
+            nodes: { getType: () => undefined }
+        });
+        return credentials.load({}).then(function() {
+            var node = {id:"n1",type:"unknown-type",credentials:JSON.parse('{"__proto__":{"polluted":"bad"},"constructor":"bad","user":"abc"}')};
+            credentials.extract(node);
+            var creds = credentials.get("n1");
+            creds.should.have.property("user","abc");
+            Object.getPrototypeOf(creds).should.equal(Object.prototype);
+            should.not.exist(creds.polluted);
+            creds.constructor.should.equal(Object);
+        });
+    });
+    it('add ignores credentials for nodes with unsafe ids', function() {
+        credentials.init({
+            log: log,
+            settings: encryptionDisabledSettings,
+            nodes: { getType: () => undefined }
+        });
+        return credentials.load({}).then(function() {
+            return credentials.add("__proto__", {other:{password:"abc"}});
+        }).then(function() {
+            should.not.exist(credentials.get("other"));
+            credentials.dirty().should.be.false();
+        });
+    });
     it('extract ignores node without credentials', function(done) {
         credentials.init({
             log: log,
@@ -301,6 +356,37 @@ describe('red/runtime/nodes/credentials', function() {
                     })
                 });
             });
+        });
+        async function exportUnchangedCredentials(initialCredentials) {
+            credentials.init(runtime);
+            await credentials.load(initialCredentials);
+            await credentials.add("node",{user1:"def",password1:"456"});
+            const firstExport = await credentials.export();
+            // Re-add the identical credentials - as happens when the same
+            // flows+credentials are redeployed via the admin api
+            await credentials.add("node",{user1:"def",password1:"456"});
+            credentials.dirty().should.be.false();
+            const secondExport = await credentials.export();
+            for (const result of [firstExport, secondExport]) {
+                result.should.have.only.keys("$");
+                credentials.init(runtime);
+                await credentials.load(result);
+                credentials.get("node").should.eql({user1:"def",password1:"456"});
+            }
+        }
+        it('encrypts unchanged credentials on re-export - user key, no existing credentials', async function() {
+            settings = { credentialSecret: "e3a36f47f005bf2aaa51ce3fc6fcaafd79da8d03f2b1a9281f8fb0a285e6255a" };
+            await exportUnchangedCredentials({});
+        });
+        it('encrypts unchanged credentials on re-export - default key, no existing credentials', async function() {
+            settings = {};
+            await exportUnchangedCredentials({});
+            settings.should.have.a.property("_credentialSecret");
+        });
+        it('does not revert to originally loaded credentials on re-export', async function() {
+            settings = { credentialSecret: "e3a36f47f005bf2aaa51ce3fc6fcaafd79da8d03f2b1a9281f8fb0a285e6255a" };
+            // {"node":{user1:"abc",password1:"123"}}
+            await exportUnchangedCredentials({"$":"5b89d8209b5158a3c313675561b1a5b5phN1gDBe81Zv98KqS/hVDmc9EKvaKqRIvcyXYvBlFNzzzJtvN7qfw06i"});
         });
         it('uses user key - when settings are otherwise unavailable', function(done) {
             var runtime = {

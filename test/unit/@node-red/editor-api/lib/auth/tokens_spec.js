@@ -116,6 +116,28 @@ describe("api/auth/tokens", function() {
             });
 
         });
+
+        it('does not return a token inherited from Object.prototype', async function() {
+            await Tokens.init({
+                tokens: [{
+                    token: "1234",
+                    user: "fred",
+                }]
+            },{
+                getSessions:function() {
+                    return Promise.resolve({"5678":{"user":"fred","expires":Date.now()+10000}});
+                }
+            });
+            Object.prototype.pollutedToken = { user: "admin", scope: "*", expires: Date.now()+10000 };
+            try {
+                should.not.exist(await Tokens.get("pollutedToken"));
+                should.not.exist(await Tokens.get("constructor"));
+                should.not.exist(await Tokens.get("__proto__"));
+                should.not.exist(await Tokens.get("hasOwnProperty"));
+            } finally {
+                delete Object.prototype.pollutedToken;
+            }
+        });
     });
 
     describe("#create",function() {

@@ -134,6 +134,14 @@ describe("api/auth/users", function() {
                     });
                 }));
             });
+
+            it('rejects a non-string username with a valid password', function() {
+                return Promise.all([{username:'fred'},['fred']].map(function(username) {
+                    return Users.authenticate(username,'password').then(function(user) {
+                        should.not.exist(user);
+                    });
+                }));
+            });
         });
     });
 

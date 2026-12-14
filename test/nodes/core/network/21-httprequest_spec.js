@@ -58,6 +58,7 @@ describe('HTTP Request Node', function() {
 
     //rediect cookie variables
     var receivedCookies = {};
+    var receivedHeaders = {};
 
     function startServer(done) {
         testPort += 1;
@@ -431,6 +432,24 @@ describe('HTTP Request Node', function() {
             receivedCookies[key] = req.cookies;
             res.cookie('redirectReturn','return1');
             res.status(200).end();
+        });
+        testApp.get('/redirectHeadersToSameDomain', function(req, res) {
+            receivedHeaders[req.headers.host + req.url] = req.headers;
+            res.redirect(getTestURL('/redirectHeadersReturn'));
+        });
+        testApp.get('/redirectHeadersToDifferentDomain', function(req, res) {
+            receivedHeaders[req.headers.host + req.url] = req.headers;
+            res.redirect(getDifferentTestURL('/redirectHeadersReturn'));
+        });
+        testApp.get('/redirectHeadersReturn', function(req, res) {
+            receivedHeaders[req.headers.host + req.url] = req.headers;
+            res.status(200).end();
+        });
+        testApp.get('/redirectDelayed', function(req, res) {
+            setTimeout(function() {
+                res.cookie('sess', req.query.id);
+                res.redirect(getTestURL('/redirectReturn'));
+            }, parseInt(req.query.delay));
         });
         testApp.get('/getQueryParams', function(req,res) {
             res.json({
@@ -2693,6 +2712,143 @@ describe('HTTP Request Node', function() {
                 n1.receive({
                     headers: { cookie: 'requestCookie=request1' }
                 });
+            });
+        });
+
+        describe('sensitive headers', function() {
+            function runRedirect(target, msg, setup, callback) {
+                var flow = [{id:'n1',type:'http request',wires:[['n2']],method:'GET',ret:'obj',url:getTestURL(target)},
+                    {id:"n2", type:"helper"}];
+                setup(flow[0]);
+                receivedHeaders = {};
+                helper.load(httpRequestNode, flow, function() {
+                    var n1 = helper.getNode("n1");
+                    var n2 = helper.getNode("n2");
+                    if (flow[0].credentials) {
+                        n1.credentials = flow[0].credentials;
+                    }
+                    n2.on("input", function(msg) {
+                        try {
+                            callback(msg);
+                        } catch(err) {
+                            callback.done(err);
+                        }
+                    });
+                    n1.receive(msg);
+                });
+            }
+            function differentDomainHeaders() {
+                should.exist(receivedHeaders['localhost:'+testPort+'/redirectHeadersToDifferentDomain']);
+                var headers = receivedHeaders['127.0.0.1:'+testPort+'/redirectHeadersReturn'];
+                should.exist(headers);
+                return headers;
+            }
+            function sameDomainHeaders() {
+                should.exist(receivedHeaders['localhost:'+testPort+'/redirectHeadersToSameDomain']);
+                var headers = receivedHeaders['localhost:'+testPort+'/redirectHeadersReturn'];
+                should.exist(headers);
+                return headers;
+            }
+
+            it('should not send basic auth to the different domain when redirected', function(done) {
+                var cb = function(msg) {
+                    differentDomainHeaders().should.not.have.property('authorization');
+                    done();
+                };
+                cb.done = done;
+                runRedirect('/redirectHeadersToDifferentDomain', {}, function(n) {
+                    n.authType = 'basic';
+                    n.credentials = {user:'userfoo', password:'passwordfoo'};
+                }, cb);
+            });
+            it('should not send bearer auth to the different domain when redirected', function(done) {
+                var cb = function(msg) {
+                    differentDomainHeaders().should.not.have.property('authorization');
+                    done();
+                };
+                cb.done = done;
+                runRedirect('/redirectHeadersToDifferentDomain', {}, function(n) {
+                    n.authType = 'bearer';
+                    n.credentials = {password:'tokenfoo'};
+                }, cb);
+            });
+            it('should not send mixed-case Authorization/Cookie/Host headers to the different domain when redirected(msg.headers)', function(done) {
+                var cb = function(msg) {
+                    var headers = differentDomainHeaders();
+                    headers.should.not.have.property('authorization');
+                    headers.should.not.have.property('cookie');
+                    headers.should.have.property('host', '127.0.0.1:'+testPort);
+                    headers.should.have.property('x-other', 'keep');
+                    done();
+                };
+                cb.done = done;
+                runRedirect('/redirectHeadersToDifferentDomain', {
+                    headers: { 'Authorization': 'Bearer msgtoken', 'Cookie': 'session=secret', 'Host': 'localhost:'+testPort, 'X-Other': 'keep' }
+                }, function(n) {}, cb);
+            });
+            it('should not send mixed-case Authorization/Cookie headers to the different domain when redirected(node headers)', function(done) {
+                var cb = function(msg) {
+                    var headers = differentDomainHeaders();
+                    headers.should.not.have.property('authorization');
+                    headers.should.not.have.property('cookie');
+                    done();
+                };
+                cb.done = done;
+                runRedirect('/redirectHeadersToDifferentDomain', {}, function(n) {
+                    n.headers = [
+                        {keyType:'other', keyValue:'Authorization', valueType:'other', valueValue:'Bearer nodetoken'},
+                        {keyType:'other', keyValue:'Cookie', valueType:'other', valueValue:'session=secret'}
+                    ];
+                }, cb);
+            });
+            it('should send mixed-case Authorization/Cookie headers to the same domain when redirected', function(done) {
+                var cb = function(msg) {
+                    var headers = sameDomainHeaders();
+                    headers.should.have.property('authorization', 'Bearer msgtoken');
+                    headers.should.have.property('cookie', 'session=secret');
+                    done();
+                };
+                cb.done = done;
+                runRedirect('/redirectHeadersToSameDomain', {
+                    headers: { 'Authorization': 'Bearer msgtoken', 'Cookie': 'session=secret' }
+                }, function(n) {}, cb);
+            });
+            it('should send basic auth to the same domain when redirected', function(done) {
+                var cb = function(msg) {
+                    var expected = 'Basic ' + Buffer.from('userfoo:passwordfoo').toString('base64');
+                    sameDomainHeaders().should.have.property('authorization', expected);
+                    done();
+                };
+                cb.done = done;
+                runRedirect('/redirectHeadersToSameDomain', {}, function(n) {
+                    n.authType = 'basic';
+                    n.credentials = {user:'userfoo', password:'passwordfoo'};
+                }, cb);
+            });
+        });
+        it('should not mix redirect information between concurrent requests', function(done) {
+            var flow = [{id:'n1',type:'http request',wires:[['n2']],method:'GET',ret:'obj'},
+                {id:"n2", type:"helper"}];
+            helper.load(httpRequestNode, flow, function() {
+                var n1 = helper.getNode("n1");
+                var n2 = helper.getNode("n2");
+                var results = {};
+                n2.on("input", function(msg) {
+                    try {
+                        results[msg.id] = msg.redirectList;
+                        if (Object.keys(results).length === 2) {
+                            results.userA.should.have.length(1);
+                            results.userA[0].cookies.sess.value.should.equal('userA');
+                            results.userB.should.have.length(1);
+                            results.userB[0].cookies.sess.value.should.equal('userB');
+                            done();
+                        }
+                    } catch(err) {
+                        done(err);
+                    }
+                });
+                n1.receive({id:'userA', url:getTestURL('/redirectDelayed?id=userA&delay=200')});
+                n1.receive({id:'userB', url:getTestURL('/redirectDelayed?id=userB&delay=0')});
             });
         });
     });
