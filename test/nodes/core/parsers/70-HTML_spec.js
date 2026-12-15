@@ -210,6 +210,88 @@ describe('HTML node', function() {
         });
     });
 
+    it('should exclude script, style and comment contents when retrieving text', function(done) {
+        var flow = [{id:"n1",type:"html",wires:[["n2"]],tag:"div",ret:"text"},
+                    {id:"n2", type:"helper"}];
+
+        helper.load(htmlNode, flow, function() {
+            var n1 = helper.getNode("n1");
+            var n2 = helper.getNode("n2");
+            n2.on("input", function(msg) {
+                try {
+                    msg.payload.should.eql(["hello world"]);
+                    done();
+                } catch(err) {
+                    done(err)
+                }
+            });
+            n1.receive({payload:'<div>hello<script>var x = 1;</script><style>.a{}</style><!-- c --> <span>world</span></div>'});
+        });
+    });
+
+    it('should exclude script, style and comment contents when retrieving text as multiple msgs', function(done) {
+        var flow = [{id:"n1",type:"html",wires:[["n2"]],tag:"p",ret:"text",as:"multi"},
+                    {id:"n2", type:"helper"}];
+
+        helper.load(htmlNode, flow, function() {
+            var n1 = helper.getNode("n1");
+            var n2 = helper.getNode("n2");
+            var cnt = 0;
+            n2.on("input", function(msg) {
+                try {
+                    if (cnt === 0) { msg.payload.should.equal("one"); }
+                    if (cnt === 1) { msg.payload.should.equal("two"); done(); }
+                    cnt++;
+                } catch(err) {
+                    done(err)
+                }
+            });
+            n1.receive({payload:'<p>one<script>s()</script></p><p><style>.b{}</style>two</p>'});
+        });
+    });
+
+    it('should not encode non-ASCII characters in returned html', function(done) {
+        var flow = [{id:"n1",type:"html",wires:[["n2"]],tag:"div"},
+                    {id:"n2", type:"helper"}];
+
+        helper.load(htmlNode, flow, function() {
+            var n1 = helper.getNode("n1");
+            var n2 = helper.getNode("n2");
+            n2.on("input", function(msg) {
+                try {
+                    msg.payload.should.eql([
+                        '<p title="crème $5">Café 日本語 😀 $5</p><p>a &amp; b &lt;c&gt; &amp;#xE9;<br/></p>'
+                    ]);
+                    done();
+                } catch(err) {
+                    done(err)
+                }
+            });
+            n1.receive({payload:'<div><p title="crème $5">Caf&eacute; 日本語 😀 $5</p><p>a &amp; b &lt;c&gt; &amp;#xE9;<br></p></div>'});
+        });
+    });
+
+    it('should not modify character references in comments in returned html', function(done) {
+        var flow = [{id:"n1",type:"html",wires:[["n2"]],tag:"div"},
+                    {id:"n2", type:"helper"}];
+
+        helper.load(htmlNode, flow, function() {
+            var n1 = helper.getNode("n1");
+            var n2 = helper.getNode("n2");
+            n2.on("input", function(msg) {
+                try {
+                    msg.payload.should.eql([
+                        '<!-- &#xe9; &#x3E; &#x110000; --><p>é</p>'
+                    ]);
+                    done();
+                } catch(err) {
+                    done(err)
+                }
+            });
+            n1.receive({payload:'<div><!-- &#xe9; &#x3E; &#x110000; --><p>é</p></div>'});
+        });
+    });
+
     it('should fix up a unclosed tag', function(done) {
         fs.readFile(file, 'utf8', function(err, data) {
             var flow = [{id:"n1",type:"html",wires:[["n2"]],tag:"span"},
@@ -456,6 +538,31 @@ describe('HTML node', function() {
                     });
                     n1.receive({payload:data,topic: "bar"});
                 });
+            });
+        });
+
+        it('should not encode non-ASCII characters in html with output as multiple msgs', function(done) {
+            var flow = [{id:"n1",type:"html",wires:[["n2"]],tag:"div",as:"multi"},
+                        {id:"n2", type:"helper"}];
+
+            helper.load(htmlNode, flow, function() {
+                var n1 = helper.getNode("n1");
+                var n2 = helper.getNode("n2");
+                n2.on("input", function(msg) {
+                    try {
+                        cnt++;
+                        check_parts(msg, cnt -1, 2);
+                        if (cnt === 1) {
+                            should.equal(msg.payload, '<p>Café crème</p>');
+                        } else if (cnt === 2) {
+                            should.equal(msg.payload, '<p>日本語 😀</p>');
+                            done();
+                        }
+                    } catch(err) {
+                        done(err)
+                    }
+                });
+                n1.receive({payload:'<div><p>Café crème</p></div><div><p>日本語 😀</p></div>',topic: "bar"});
             });
         });
 

@@ -51,7 +51,7 @@
         "bcryptjs": "3.0.3",
         "body-parser": "1.20.9",
         "chalk": "^4.1.2",
-        "cheerio": "1.0.0-rc.10",
+        "cheerio": "1.2.0",
         "clone": "2.1.2",
         "content-type": "1.0.5",
         "cookie": "0.7.2",
