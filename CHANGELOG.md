@@ -1,5 +1,9 @@
 #### 5.0.11: Maintenance Release
 
+ - Ignore Alt/Option character-entry keystrokes inside editable fields (#6203) @mkranjcic
+ - Guard undefined node.z in diff conflict radio changeHandler (#6201) @mkranjcic
+ - Keep remapped output ports numeric to prevent duplicate wires (#6151) @Solarboaters
+ - Update cheerio to latest (#6213) @knolleary
  - Ensure all runtime written files are owner-access only (#6164) @knolleary
  - Keep the search popover clear of the workspace scrollbar (#6197) @oceanoazul-mkt-e-vendas
  - Fix comms origin check (#6161) @knolleary
