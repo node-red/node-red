@@ -1,3 +1,41 @@
+#### 5.0.11: Maintenance Release
+
+ - Ignore Alt/Option character-entry keystrokes inside editable fields (#6203) @mkranjcic
+ - Guard undefined node.z in diff conflict radio changeHandler (#6201) @mkranjcic
+ - Keep remapped output ports numeric to prevent duplicate wires (#6151) @Solarboaters
+ - Update cheerio to latest (#6213) @knolleary
+ - Ensure all runtime written files are owner-access only (#6164) @knolleary
+ - Keep the search popover clear of the workspace scrollbar (#6197) @oceanoazul-mkt-e-vendas
+ - Fix comms origin check (#6161) @knolleary
+ - Fix transparent monaco context menu (#6211) @Steve-Mcl
+ - Remove deprecated --unsafe-perm flag from README install commands (#6199) @mkranjcic
+ - Count only error markers in function node editor error count (#6136) @CTGControls
+ - Add flow context menu to Explorer sidebar (#6041) @Aaqu
+ - Update contributing and security docs (#6208) @knolleary
+ - Ensure credentials remain encrypted when duplicate api deploys occur (#6206) @knolleary
+ - Fix Join node retaining extra properties from previous messages in accumulate mode (#6160) @IsaacMartins12
+ - Update tar to latest (#6196) @knolleary
+ - Fix unhandled exception paths (#6169) @knolleary
+ - Fix projects init (#6168) @knolleary
+ - Fix module allow list handling (#6167) @knolleary
+ - Fix login rate limits (#6166) @knolleary
+ - Sanitize http headers on redirect regardless of case (#6165) @knolleary
+ - Fix editor property handling (#6163) @knolleary
+ - Sanitize library content in diagnostics endpoint (#6162) @knolleary
+ - Do not allow override if telemetry is opted out via cli (#6132) @knolleary
+ - Fix missing default label for Function nodes (#6129) @knolleary
+ - Avoid ghost sessions in multiplayer mode (#6131) @knolleary
+ - Validate object lengths in debug sidebar (#6127) @knolleary
+ - Validate package name when installing via url and allowList is enabled (#6126) @knolleary
+ - Validate project files are not symlinks outside of the project root (#6124) @knolleary
+ - Replace internal map objects with null-prototype objects (#6123) @knolleary
+ - Improve project name validation and harden against proto access (#6122) @knolleary
+ - Use null objects in core nodes to prevent prototype access (#6121) @knolleary
+ - Validate flow ids to prevent prototype pollution (#6120) @knolleary
+ - Protect tokens and creds stores from Object pollution (#6119) @knolleary
+ - Harden udp port tooltip display (#6125) @knolleary
+ - Handle spurious fs events on Mac in Watch node tests (#6118) @knolleary
+ 
 #### 5.0.10: Maintenance Release
 
  - Update dependencies (#6110) @knolleary
