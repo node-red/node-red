@@ -1,3 +1,28 @@
+#### 4.1.19: Maintenance Release
+
+ - Ensure all runtime written files are owner-access only (v4) (#6191) @knolleary
+ - Fix comms origin check (v4) (#6194) @knolleary
+ - Ensure credentials remain encrypted when duplicate api deploys occur (v4) (#6207) @knolleary
+ - Fix module allow list handling (v4) (#6187) @knolleary
+ - Validate flow ids to prevent prototype pollution (v4) (#6185) @knolleary
+ - Fix projects init (v4) (#6192) @knolleary
+ - Validate package name when installing via url and allowList is enabled (v4) (#6180) @knolleary
+ - Improve project name validation and harden against proto access (v4) (#6177) @knolleary
+ - Protect tokens and creds stores from Object pollution (v4) (#6175) @knolleary
+ - Remove admin cors (v4) (#6195) @knolleary
+ - Do not allow override if telemetry is opted out via cli (v4) (#6184) @knolleary
+ - Avoid ghost sessions in multiplayer mode (v4) (#6183) @knolleary
+ - Fix missing default label for Function nodes (v4) (#6182) @knolleary
+ - Validate object lengths in debug sidebar (v4) (#6181) @knolleary
+ - Harden udp port tooltip display (v4) (#6179) @knolleary
+ - Replace internal map objects with null-prototype objects (v4) (#6178) @knolleary
+ - Use null objects in core nodes to prevent prototype access (v4) (#6176) @knolleary
+ - Fix login rate limits (v4) (#6174) @knolleary
+ - Sanitize http headers on redirect regardless of case (v4) (#6173) @knolleary
+ - Fix editor property handling (v4) (#6172) @knolleary
+ - Sanitize library content in diagnostics endpoint (v4) (#6171) @knolleary
+ - Handle spurious fs events on Mac in Watch node tests (#6170) @knolleary
+
 #### 4.1.18: Maintenance Release
 
  - Update dependencies in v4.x (#6113) @knolleary
