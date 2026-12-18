@@ -135,6 +135,67 @@ describe("api/index", function() {
 
     });
 
+    describe('parses urlencoded bodies', function() {
+        function init(settings) {
+            api.init(settings,{},{},{});
+            api.httpAdmin.post("/bodytest", function(req,res) { res.json({body: req.body || null}) });
+        }
+        function postForm(origin) {
+            const req = request(api.httpAdmin).post("/bodytest")
+                .set('Host','localhost:1880')
+                .type('form')
+                .send({ a: "1", b: ["2","3"] });
+            if (origin) {
+                req.set('Origin',origin);
+            }
+            return req;
+        }
+        it('parses requests without an origin', function(done) {
+            init({});
+            postForm().expect(200).end(function(err,res) {
+                if (err) { return done(err) }
+                res.body.body.should.eql({ a: "1", b: ["2","3"] });
+                done();
+            });
+        });
+        it('parses same-origin requests', function(done) {
+            init({});
+            postForm('http://localhost:1880').expect(200).end(function(err,res) {
+                if (err) { return done(err) }
+                res.body.body.should.eql({ a: "1", b: ["2","3"] });
+                done();
+            });
+        });
+        it('does not parse cross-origin requests', function(done) {
+            init({});
+            postForm('http://evil.example.com').expect(200).end(function(err,res) {
+                if (err) { return done(err) }
+                res.body.body.should.eql({});
+                done();
+            });
+        });
+        it('parses cross-origin requests allowed by httpAdminCors', function(done) {
+            init({ httpAdminCors: { origin: "http://editor.example.com" } });
+            postForm('http://editor.example.com').expect(200).end(function(err,res) {
+                if (err) { return done(err) }
+                res.body.body.should.eql({ a: "1", b: ["2","3"] });
+                done();
+            });
+        });
+        it('still parses json for cross-origin requests', function(done) {
+            init({});
+            request(api.httpAdmin).post("/bodytest")
+                .set('Host','localhost:1880')
+                .set('Origin','http://evil.example.com')
+                .send({ a: "1" })
+                .expect(200).end(function(err,res) {
+                    if (err) { return done(err) }
+                    res.body.body.should.eql({ a: "1" });
+                    done();
+                });
+        });
+    });
+
     describe('initialises api with custom cors config', function () {
         const httpAdminCors = {
             origin: "*",
