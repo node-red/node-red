@@ -41,7 +41,7 @@ async function chmodRelease() {
 async function writePublishScript() {
     const output = await generatePublishScript();
     const scriptPath = path.join(DIST, "modules", "publish.sh");
-    await fs.promises.writeFile(scriptPath, output);
+    await fs.promises.writeFile(scriptPath, output, { mode: 0o755 });
     console.log(`publish-script: ${path.relative(ROOT, scriptPath)}`);
 }
 
