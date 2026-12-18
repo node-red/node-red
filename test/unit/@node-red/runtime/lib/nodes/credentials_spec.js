@@ -197,6 +197,45 @@ describe('red/runtime/nodes/credentials', function() {
             done();
         });
     });
+    describe("empty credential updates", function() {
+        beforeEach(function() {
+            credentials.init({
+                log: log,
+                settings: encryptionDisabledSettings,
+                nodes: { getType: () => function(){} }
+            });
+            credentials.register("http request", {
+                user: {type:"text"},
+                password: {type:"password"}
+            });
+        });
+
+        it("does not export an entry when authentication is left blank", async function() {
+            await credentials.load({});
+            credentials.extract({id:"request", type:"http request", credentials:{user:"", password:""}});
+            (await credentials.export()).should.eql({});
+        });
+
+        it("does not export an empty credentials object", async function() {
+            await credentials.load({});
+            credentials.extract({id:"request", type:"http request", credentials:{}});
+            (await credentials.export()).should.eql({});
+        });
+
+        it("removes the entry when its last credentials are cleared", async function() {
+            await credentials.load({request:{user:"alice", password:"secret"}});
+            credentials.extract({id:"request", type:"http request", credentials:{user:"", password:""}});
+            credentials.dirty().should.be.true();
+            (await credentials.export()).should.eql({});
+        });
+
+        it("preserves a saved password when the editor sends its placeholder", async function() {
+            await credentials.load({request:{user:"alice", password:"secret"}});
+            credentials.extract({id:"request", type:"http request", credentials:{user:"", password:"__PWRD__"}});
+            (await credentials.export()).should.eql({request:{password:"secret"}});
+        });
+    });
+
     it('extract ignores credentials for nodes with unsafe ids', function() {
         credentials.init({
             log: log,
