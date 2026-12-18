@@ -1,3 +1,11 @@
+#### 4.1.20: Maintenance Release
+
+ - [v4.x] Fix crash on comms auth packet when adminAuth is not set (#6225) @knolleary
+ - [v4.x] Validate node-type in credential request (#6224) @knolleary
+ - Remove unnecessary string concatenation in library UI (v4) (#6221) @knolleary
+ - [v4.x] Wait for a library entry to be written before resolving the save (#6222) @knolleary
+ - Reapply body-parser to httpAdmin routes but with origin check (v4) (#6219) @knolleary
+
 #### 4.1.19: Maintenance Release
 
  - Ensure all runtime written files are owner-access only (v4) (#6191) @knolleary
