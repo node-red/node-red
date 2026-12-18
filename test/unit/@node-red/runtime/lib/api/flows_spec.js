@@ -364,6 +364,24 @@ describe("runtime-api/flows", function() {
         beforeEach(function() {
             flows.init({
                 log: mockLog(),
+                flows: {
+                    getFlows: function() {
+                        return {
+                            rev: "1",
+                            flows: [
+                                {id:"unknown", type:"node"},
+                                {id:"known", type:"node"},
+                                {id:"known2", type:"node"},
+                                {id:"known3", type:"unknown-type"},
+                                {id:"spaced", type:"node with spaces"},
+                                {id:"tab1", type:"tab"},
+                                {id:"group1", type:"group"},
+                                {id:"sf1", type:"subflow"},
+                                {id:"sfi1", type:"subflow:sf1"}
+                            ]
+                        }
+                    }
+                },
                 nodes: {
                     getCredentials: function(id) {
                         if (id === "unknown") {
@@ -373,17 +391,22 @@ describe("runtime-api/flows", function() {
                                 username: "abc",
                                 password: "123"
                             }
-                        } else if (id === "known2") {
+                        } else if (id === "known2" || id === "known3") {
                             return {
                                 username: "abc",
                                 password: ""
+                            }
+                        } else if (id === "spaced" || /^(tab1|group1|sf1|sfi1)$/.test(id)) {
+                            return {
+                                username: "secret-username",
+                                password: "secret-password"
                             }
                         } else {
                             return {};
                         }
                     },
                     getCredentialDefinition: function(type) {
-                        if (type === "node") {
+                        if (type === "node" || type === "node-with-spaces") {
                             return {
                                 username: {type:"text"},
                                 password: {type:"password"}
@@ -420,10 +443,34 @@ describe("runtime-api/flows", function() {
             }).catch(done);
         });
         it("gets the empty credentials for a known node without a registered definition", function(done) {
-            flows.getNodeCredentials({id:"known2", type:"unknown-type"}).then(function(result) {
+            flows.getNodeCredentials({id:"known3", type:"unknown-type"}).then(function(result) {
                 result.should.eql({});
                 done();
             }).catch(done);
+        });
+        it("returns an empty object for a node that is not deployed", async function() {
+            const result = await flows.getNodeCredentials({id:"not-deployed", type:"node"});
+            result.should.eql({});
+        });
+        it("returns an empty object if the requested type does not match the deployed node", async function() {
+            const result = await flows.getNodeCredentials({id:"known2", type:"unknown-type"});
+            result.should.eql({});
+        });
+        it("handles node types containing whitespace", async function() {
+            const result = await flows.getNodeCredentials({id:"spaced", type:"node-with-spaces"});
+            result.should.eql({ username: "secret-username", has_password: true });
+        });
+        it("masks tab/group/subflow credentials", async function() {
+            (await flows.getNodeCredentials({id:"tab1", type:"tab"})).should.eql({ has_username: true, has_password: true });
+            (await flows.getNodeCredentials({id:"group1", type:"group"})).should.eql({ has_username: true, has_password: true });
+            (await flows.getNodeCredentials({id:"sf1", type:"subflow"})).should.eql({ has_username: true, has_password: true });
+            (await flows.getNodeCredentials({id:"sfi1", type:"subflow"})).should.eql({ has_username: true, has_password: true });
+        });
+        it("does not reveal tab/group/subflow credentials when a different type is requested", async function() {
+            for (const id of ["tab1", "group1", "sf1", "sfi1"]) {
+                (await flows.getNodeCredentials({id, type:"node"})).should.eql({});
+            }
+            (await flows.getNodeCredentials({id:"sfi1", type:"subflow:sf1"})).should.eql({});
         });
     });
 
