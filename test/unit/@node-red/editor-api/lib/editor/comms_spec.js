@@ -452,6 +452,101 @@ describe("api/editor/comms", function() {
         });
     });
 
+    describe("clients that stop reading", function() {
+        var server;
+        var url;
+        var port;
+        function setup(settings) {
+            return function(done) {
+                sinon.stub(Users,"default").callsFake(function() { return Promise.resolve(null);});
+                server = stoppable(http.createServer(function(req,res){app(req,res)}));
+                comms.init(server, settings, {comms: mockComms});
+                server.listen(listenPort, address);
+                server.on('listening', function() {
+                    port = server.address().port;
+                    url = 'http://' + address + ':' + port + '/comms';
+                    comms.start();
+                    done();
+                });
+            }
+        }
+        function teardown(done) {
+            Users.default.restore();
+            comms.stop();
+            server.stop(done);
+        }
+        // Connects a client that stops reading from its socket and sends it
+        // messages until `until` returns true
+        function floodStalledClient(until, done) {
+            var ws = new WebSocket(url);
+            var payload = "x".repeat(64*1024);
+            ws.on('open', function() {
+                ws.send('{"subscribe":"foo"}');
+                setTimeout(function() {
+                    var connection = connections[connections.length-1];
+                    ws._socket.pause();
+                    var interval = setInterval(function() {
+                        if (until(connection)) {
+                            clearInterval(interval);
+                            ws.terminate();
+                            done();
+                        } else {
+                            connection.send('foo', payload);
+                        }
+                    }, 10);
+                }, 100);
+            });
+        }
+        describe("with webSocketMaxBufferedAmount set", function() {
+            before(setup({webSocketMaxBufferedAmount: 256*1024}));
+            after(teardown);
+            it('closes the connection once the limit is exceeded', function(done) {
+                this.timeout(10000);
+                floodStalledClient(function(connection) {
+                    if (connections.indexOf(connection) === -1) {
+                        connection.stack.should.have.length(0);
+                        connection.ws.readyState.should.not.equal(WebSocket.OPEN);
+                        return true;
+                    }
+                    return false;
+                }, done);
+            });
+            it('keeps a connection that is reading', function(done) {
+                this.timeout(10000);
+                var ws = new WebSocket(url);
+                var payload = "x".repeat(64*1024);
+                var count = 0;
+                var interval;
+                ws.on('open', function() {
+                    ws.send('{"subscribe":"foo"}');
+                    interval = setInterval(function() {
+                        connections[connections.length-1].send('foo', payload);
+                    }, 10);
+                });
+                ws.on('message', function() {
+                    count++;
+                    if (count === 40) {
+                        clearInterval(interval);
+                        ws.readyState.should.equal(WebSocket.OPEN);
+                        ws.close();
+                        done();
+                    }
+                });
+            });
+        });
+        describe("with webSocketMaxBufferedAmount set to 0", function() {
+            before(setup({webSocketMaxBufferedAmount: 0}));
+            after(teardown);
+            it('does not close the connection', function(done) {
+                this.timeout(10000);
+                floodStalledClient(function(connection) {
+                    connections.indexOf(connection).should.not.equal(-1);
+                    return connection.ws.bufferedAmount > 8*1024*1024;
+                }, done);
+            });
+        });
+    });
+
     describe('authentication required, no anonymous',function() {
         var server;
         var url;
