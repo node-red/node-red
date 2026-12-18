@@ -20,7 +20,7 @@ updateFile(__dirname+"/../../../node-red-docker/package.json", currentVersion, n
 updateFile(__dirname+"/../../../node-red-docker/docker-custom/package.json", currentVersion, newVersion);
 updateFile(__dirname+"/../../../node-red-docker/README.md", currentVersion, newVersion);
 
-console.log(`::set-env name=newVersion::${newVersion}`);
+fs.appendFileSync(process.env.GITHUB_ENV, `newVersion=${newVersion}\n`);
 
 function updateFile(path,from,to) {
     let contents = fs.readFileSync(path,"utf8");
