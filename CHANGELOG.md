@@ -1,3 +1,10 @@
+#### 5.0.12: Maintenance Release
+
+ - Validate node-type in credential request (#6223) @knolleary
+ - Prevent opening the same flow edit dialog twice (#6216) @Aaqu
+ - Remove unnecessary string concatenation in library UI (#6220) @knolleary
+ - Reapply body-parser to httpAdmin routes but with origin check (#6218) @knolleary
+
 #### 5.0.11: Maintenance Release
 
  - Ignore Alt/Option character-entry keystrokes inside editable fields (#6203) @mkranjcic
