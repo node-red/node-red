@@ -669,6 +669,7 @@ module.exports = function(grunt) {
 
                     const filePath = path.join(grunt.config.get('paths.dist'),"modules","publish.sh");
                     grunt.file.write(filePath,output);
+                    fs.chmodSync(filePath, 0o755);
 
                     done();
                 });
