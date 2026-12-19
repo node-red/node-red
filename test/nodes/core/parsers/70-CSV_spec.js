@@ -965,6 +965,28 @@ describe('CSV node (Legacy Mode)', function() {
             });
         });
 
+        [
+            { name: 'inferred object columns', payload: {a:'one\ntwo', b:'three\rfour', c:'five\r\nsix'} },
+            { name: 'configured object columns', temp: 'a,b,c', payload: {a:'one\ntwo', b:'three\rfour', c:'five\r\nsix'} },
+            { name: 'array cells', payload: [['one\ntwo', 'three\rfour', 'five\r\nsix']] }
+        ].forEach(function(testCase) {
+            it('should quote line breaks in ' + testCase.name, function(done) {
+                var flow = [
+                    {id:'n1', type:'csv', temp:testCase.temp, wires:[['n2']]},
+                    {id:'n2', type:'helper'}
+                ];
+                helper.load(csvNode, flow, function() {
+                    helper.getNode('n2').on('input', function(msg) {
+                        try {
+                            msg.payload.should.equal('"one\ntwo","three\rfour","five\r\nsix"\n');
+                            done();
+                        } catch (err) { done(err); }
+                    });
+                    helper.getNode('n1').receive({payload:testCase.payload});
+                });
+            });
+        });
+
         it('should convert an array of objects to a multi-line csv', function(done) {
             var flow = [ { id:"n1", type:"csv", temp:"a,d,c,b", wires:[["n2"]] },
                 {id:"n2", type:"helper"} ];
