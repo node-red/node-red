@@ -726,6 +726,67 @@ describe('exec node', function() {
             });
         });
 
+        it('should report a spawn error instead of swallowing it', function(done) {
+            var flow = [{id:"n1",type:"exec",wires:[["n2"],["n3"],["n4"]],command:"cmd", addpay:false, append:"", useSpawn:"true", oldrc:"false"},
+                        {id:"n2", type:"helper"},{id:"n3", type:"helper"},{id:"n4", type:"helper"}];
+            var events = require('events');
+            var fakeChild;
+            var spawnStub = sinon.stub(child_process, 'spawn').callsFake(function() {
+                fakeChild = new events.EventEmitter();
+                fakeChild.stdout = new events.EventEmitter();
+                fakeChild.stderr = new events.EventEmitter();
+                fakeChild.pid = 12345;
+                return fakeChild;
+            });
+            var settled = false;
+            var finish = function(err) {
+                if (settled) { return; }
+                settled = true;
+                clearTimeout(guardTimer);
+                spawnStub.restore();
+                done(err);
+            };
+            // the old code deleted the activeProcesses entry in the error handler,
+            // so neither node.error nor the rc message ever fired - fail fast
+            // instead of waiting for the suite timeout
+            var guardTimer = setTimeout(function() {
+                finish(new Error("spawn error was swallowed: no node.error and no rc message"));
+            }, 1200);
+            helper.load(execNode, flow, function() {
+                var n1 = helper.getNode("n1");
+                var n4 = helper.getNode("n4");
+                var errorReported = false;
+                var rcReported = false;
+                var completeTest = function() {
+                    if (!errorReported || !rcReported) { return; }
+                    finish();
+                };
+                n1.on("call:error", function(call) {
+                    try {
+                        errorReported = true;
+                        call.args[0].should.be.an.Error();
+                        call.args[0].message.should.equal("spawn ENOENT failure");
+                        completeTest();
+                    }
+                    catch(err) { finish(err); }
+                });
+                n4.on("input", function(msg) {
+                    try {
+                        rcReported = true;
+                        msg.should.have.property("payload");
+                        msg.payload.should.have.property("code", null);
+                        completeTest();
+                    }
+                    catch(err) { finish(err); }
+                });
+                n1.receive({payload:null});
+                setTimeout(function() {
+                    fakeChild.emit('error', new Error("spawn ENOENT failure"));
+                    fakeChild.emit('close', null, null);
+                }, 50);
+            });
+        });
+
         it('should return an error for a failing command', function(done) {
             var flow;
             var expected;
