@@ -15,10 +15,12 @@
  **/
 
 var should = require('should');
+var sinon = require('sinon');
 var fs = require('fs-extra');
 var path = require("path");
 var NR_TEST_UTILS = require("nr-test-utils");
 var LocalFileSystem =  NR_TEST_UTILS.require("@node-red/runtime/lib/nodes/context/localfilesystem");
+var log = NR_TEST_UTILS.require("@node-red/util").log;
 
 var resourcesDir = path.resolve(path.join(__dirname,"..","resources","context"));
 
@@ -862,6 +864,69 @@ describe('localfilesystem',function() {
                 context.get("flowA","key").should.be.equal("flowA");
                 should.not.exist(context.get("flowB","key"));
             });
+        });
+    });
+
+    describe('#flush errors',function() {
+        var context;
+        var clock;
+        var logError;
+        var translate;
+        var globalFile = path.join(resourcesDir,defaultContextBase,"global","global.json");
+        var flowFile = path.join(resourcesDir,defaultContextBase,"flow","flow.json");
+        var invalidValue = {
+            toJSON: function() {
+                throw new RangeError("Invalid string length");
+            }
+        };
+
+        beforeEach(async function() {
+            context = LocalFileSystem({dir: resourcesDir, cache: true, flushInterval: 1});
+            await context.open();
+            clock = sinon.useFakeTimers({toFake: ["setTimeout", "clearTimeout"]});
+            logError = sinon.stub(log,"error");
+            translate = sinon.spy(log,"_");
+        });
+
+        afterEach(async function() {
+            clock.restore();
+            logError.restore();
+            translate.restore();
+            await fs.remove(resourcesDir);
+        });
+
+        it('should recover from a serialization error during a scheduled flush',async function() {
+            context.set("global","foo","original");
+            clock.tick(1000);
+            await context.writePromise;
+
+            context.set("global","foo",invalidValue);
+            context.set("flow","foo","bar");
+            clock.tick(1000);
+            await context.writePromise;
+
+            sinon.assert.calledOnce(logError);
+            sinon.assert.calledWith(translate,"context.localfilesystem.error-write",{message:"global: RangeError: Invalid string length"});
+            (await fs.readJson(globalFile)).should.eql({foo:"original"});
+            (await fs.readJson(flowFile)).should.eql({foo:"bar"});
+
+            context.set("global","foo","recovered");
+            clock.tick(1000);
+            await context.writePromise;
+            (await fs.readJson(globalFile)).should.eql({foo:"recovered"});
+            sinon.assert.calledOnce(logError);
+            await context.close();
+        });
+
+        it('should continue writing other scopes when serialization fails on close',async function() {
+            context.set("global","foo",invalidValue);
+            context.set("flow","foo","bar");
+            await context.close();
+
+            sinon.assert.calledOnce(logError);
+            sinon.assert.calledWith(translate,"context.localfilesystem.error-write",{message:"global: RangeError: Invalid string length"});
+            (await fs.pathExists(globalFile)).should.be.false();
+            (await fs.readJson(flowFile)).should.eql({foo:"bar"});
         });
     });
 
