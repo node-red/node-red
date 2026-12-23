@@ -703,6 +703,27 @@ describe('delay Node', function() {
         });
     });
 
+    for (const pauseType of ["queue", "timed"]) {
+        it("flushes only what is queued when flush exceeds the queue length (" + pauseType + ")", async function() {
+            await helper.load(delayNode, [
+                { id: "delayNode", type: "delay", pauseType, rate: 1, nbRateUnits: 1, rateUnits: "second", wires: [["out"]] },
+                { id: "out", type: "helper", wires: [] }
+            ]);
+            const delay = helper.getNode("delayNode");
+            const received = [];
+            const errors = [];
+            helper.getNode("out").on("input", msg => received.push(msg.payload));
+            delay.on("call:error", call => errors.push(call.firstArg));
+
+            delay.receive({ topic: "A", payload: "queued" });
+            delay.receive({ flush: 5, topic: "B", payload: "flushing" });
+            await new Promise(resolve => setTimeout(resolve, 50));
+
+            errors.should.eql([]);
+            received.should.eql(["queued", "flushing"]);
+        });
+    }
+
     it('can reset delay queue', function(done) {
         this.timeout(2000);
         var flow = [{"id":"delayNode1","type":"delay","name":"delayNode","pauseType":"delay","timeout":1,"timeoutUnits":"seconds","rate":2,"rateUnits":"second","randomFirst":"1","randomLast":"5","randomUnits":"seconds","drop":false,"wires":[["helperNode1"]]},
