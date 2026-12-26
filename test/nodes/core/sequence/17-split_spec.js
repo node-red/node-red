@@ -1882,6 +1882,26 @@ describe('JOIN node', function() {
         });
     });
 
+    it('should use only the latest buffer at each index when joining fixed-length parts', function (done) {
+        var flow = [{ id: "n1", type: "join", wires: [["n2"]], mode: "auto" },
+                    { id: "n2", type: "helper" }];
+        helper.load(joinNode, flow, function () {
+            var n1 = helper.getNode("n1");
+            var n2 = helper.getNode("n2");
+            n2.on("input", function (msg) {
+                try {
+                    Buffer.isBuffer(msg.payload).should.be.true();
+                    msg.payload.toString().should.equal("BC");
+                    done();
+                }
+                catch (e) { done(e); }
+            });
+            n1.receive({ payload: Buffer.from("A"), parts: { id: 1, type: "buffer", len: 1, index: 0, count: 2 } });
+            n1.receive({ payload: Buffer.from("B"), parts: { id: 1, type: "buffer", len: 1, index: 0, count: 2 } });
+            n1.receive({ payload: Buffer.from("C"), parts: { id: 1, type: "buffer", len: 1, index: 1, count: 2 } });
+        });
+    });
+
     it('should concat payload when group.type is string and group.joinChar is not string', function (done) {
         var flow = [{ id: "n1", type: "join", wires: [["n2"]], joiner: ",", build: "buffer", mode: "auto" },
                     { id: "n2", type: "helper" }];
