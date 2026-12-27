@@ -401,6 +401,31 @@ describe('BATCH node', function() {
             check_concat(flow, results, inputs, done);
         });
 
+        it('should consume each queued sequence once when a topic is repeated', async function() {
+            const completeNode = require("nr-test-utils").require("@node-red/nodes/core/common/24-complete.js");
+            const flow = [
+                {id:"batch1", type:"batch", mode:"concat", topics:[{topic:"A"}, {topic:"B"}, {topic:"A"}], wires:[["out"]]},
+                {id:"complete1", type:"complete", scope:["batch1"], wires:[["completed"]]},
+                {id:"out", type:"helper"},
+                {id:"completed", type:"helper"}
+            ];
+            await helper.load([batchNode, completeNode], flow);
+            const batch = helper.getNode("batch1");
+            const output = [];
+            const completed = [];
+            helper.getNode("out").on("input", msg => output.push(msg.payload));
+            helper.getNode("completed").on("input", msg => completed.push(msg.payload));
+
+            // Queue both A sequences before either B sequence arrives.
+            for (const id of ["A1", "A2", "B1", "B2"]) {
+                batch.receive({topic:id[0], payload:id, parts:{id, index:0, count:1}});
+            }
+            await new Promise(resolve => setImmediate(resolve));
+            output.should.eql(["A1", "B1", "A1", "A2", "B2", "A2"]);
+            completed.sort().should.eql(["A1", "A2", "B1", "B2"]);
+            batch.pending_count.should.equal(0);
+        });
+
         it('should concat same seq.', function(done) {
             var flow = [{id:"n1", type:"batch", name: "BatchNode", mode: "concat", count: 0, overlap: 0, interval: 1, allowEmptySequence: false, topics: [{topic: "TA"}, {topic: "TA"}], wires:[["n2"]]},
                         {id:"n2", type:"helper"}];
