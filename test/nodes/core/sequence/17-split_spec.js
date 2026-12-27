@@ -2022,6 +2022,13 @@ describe('JOIN node', function() {
                 { msg: { seq: 2, payload: Buffer.from("5")},  delay: 500, avr: 500, var: 100 }
             ]);
         });
+        it('should call done() when consolidated message is emitted (string, str)', function (done) {
+            mapiDoneSplitTestHelper(done, "5", "str", true, [
+                { msg: { seq: 0, payload: "12"}, delay: 0, avr: 500, var: 100 },
+                { msg: { seq: 1, payload: "34"}, delay: 200, avr: 500, var: 100 },
+                { msg: { seq: 2, payload: "5"},  delay: 500, avr: 500, var: 100 }
+            ]);
+        });
         it('should call done() when consolidated message is emitted (Buffer, str)', function (done) {
             mapiDoneSplitTestHelper(done, "5", "str", true, [
                 { msg: { seq: 0, payload: Buffer.from("12")}, delay: 0, avr: 500, var: 100 },
