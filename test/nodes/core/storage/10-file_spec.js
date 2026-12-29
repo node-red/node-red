@@ -1447,6 +1447,48 @@ describe('file Nodes', function() {
             });
         });
 
+        describe('reading lines with multibyte characters across chunk boundaries', function() {
+            var readStream;
+            beforeEach(function() {
+                var createReadStream = fs.createReadStream;
+                readStream = sinon.stub(fs, "createReadStream").callsFake(function(filename) {
+                    return createReadStream(filename, {highWaterMark: 1});
+                });
+            });
+            afterEach(function() {
+                readStream.restore();
+            });
+
+            [
+                {encoding:"none", text:"\uFEFF水"},
+                {encoding:"Shift_JIS", text:"水"},
+                {encoding:"utf-16le", text:"水"},
+                {encoding:"GB18030", text:"🌏"}
+            ].forEach(function(sample) {
+                var encoding = sample.encoding;
+                it('should decode ' + encoding + ' before splitting the lines', function(done) {
+                    var lines = [sample.text, "abc", ""];
+                    fs.writeFileSync(fileToTest, encode(lines.join("\n"), encoding));
+                    var flow = [{id:"n1", type:"file in", filename:fileToTest, format:"lines", encoding:encoding, wires:[["n2"]]},
+                                {id:"n2", type:"helper"}];
+                    helper.load(fileNode, flow, function() {
+                        var received = [];
+                        helper.getNode("n2").on("input", function(msg) {
+                            received.push(msg.payload);
+                            if (msg.parts.count !== undefined) {
+                                try {
+                                    received.should.eql(lines);
+                                    msg.parts.count.should.equal(lines.length);
+                                    done();
+                                } catch (err) { done(err); }
+                            }
+                        });
+                        helper.getNode("n1").receive({payload:""});
+                    });
+                });
+            });
+        });
+
         it('should read in a file with empty line and output split lines with parts', function(done) {
             var data = ["-", "", "-", ""];
             var line = data.join("\n");
