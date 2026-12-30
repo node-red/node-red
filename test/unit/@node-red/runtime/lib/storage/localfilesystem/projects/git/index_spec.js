@@ -26,6 +26,17 @@ describe("storage/localfilesystem/projects/git/index", function() {
         sinon.restore();
     });
 
+    describe("commit", function() {
+        it("keeps a leading hyphen in the commit message", async function() {
+            var runStub = sinon.stub(util.exec, "run").resolves({ stdout: "" });
+            var message = "- update flows\n- refresh labels";
+
+            await gitTools.commit("/tmp/project", message);
+
+            runStub.firstCall.args[1].slice(-2).should.eql(["commit", "--message=" + message]);
+        });
+    });
+
     describe("getRemotes", function() {
         it("does not modify Object.prototype with unsafe remote names", async function() {
             sinon.stub(util.exec, "run").resolves({ stdout: [
