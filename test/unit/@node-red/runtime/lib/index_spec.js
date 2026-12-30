@@ -150,6 +150,49 @@ describe("runtime", function() {
                 }
             }).catch(err=>{done(err)});
         });
+        it("cleans missing disabled modules without treating installed disabled nodes as missing", async function() {
+            var installed = {module:"installed",enabled:false,loaded:false,types:["installed-type"]};
+            var missing = {module:"uninstalled",enabled:false,loaded:false,types:["uninstalled-type"]};
+            redNodesGetNodeList = sinon.stub(redNodes,"getNodeList").callsFake(cb => [installed,missing].filter(cb));
+            var moduleInfo = sinon.stub(redNodes,"getModuleInfo");
+            moduleInfo.withArgs("installed").returns({});
+            try {
+                runtime.init({testSettings:true,httpAdminRoot:"/"});
+                await runtime.start();
+                redNodesCleanModuleList.calledOnce.should.be.true();
+            } finally {
+                moduleInfo.restore();
+            }
+        });
+        it("does not clean installed disabled modules", async function() {
+            redNodesGetNodeList = sinon.stub(redNodes,"getNodeList").callsFake(cb => [
+                {module:"installed",enabled:false,loaded:false,types:["installed-type"]}
+            ].filter(cb));
+            var moduleInfo = sinon.stub(redNodes,"getModuleInfo").returns({});
+            try {
+                runtime.init({testSettings:true,httpAdminRoot:"/"});
+                await runtime.start();
+                redNodesCleanModuleList.called.should.be.false();
+            } finally {
+                moduleInfo.restore();
+            }
+        });
+        it("preserves the automatic installation policy for disabled missing modules", async function() {
+            redNodesGetNodeList = sinon.stub(redNodes,"getNodeList").callsFake(cb => [
+                {module:"uninstalled",enabled:false,loaded:false,types:["uninstalled-type"]}
+            ].filter(cb));
+            var moduleInfo = sinon.stub(redNodes,"getModuleInfo").returns(null);
+            var installModule = sinon.stub(redNodes,"installModule");
+            try {
+                runtime.init({testSettings:true,httpAdminRoot:"/",externalModules:{autoInstall:true}});
+                await runtime.start();
+                redNodesCleanModuleList.called.should.be.false();
+                installModule.called.should.be.false();
+            } finally {
+                moduleInfo.restore();
+                installModule.restore();
+            }
+        });
         it("initiates load of missing modules",function(done) {
             redNodesGetNodeList = sinon.stub(redNodes,"getNodeList").callsFake(function(cb) {
                 return [
