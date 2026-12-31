@@ -1688,6 +1688,43 @@ describe('CSV node (RFC Mode)', function () {
             });
         });
 
+        [
+            {
+                name: 'infer the final column from a trailing separator and distinguish null from an empty string',
+                input: 'a,\r\nb,""\nc,d\re,',
+                columns: 'col1,col2',
+                expected: [
+                    { col1: 'a', col2: null },
+                    { col1: 'b', col2: '' },
+                    { col1: 'c', col2: 'd' },
+                    { col1: 'e', col2: null }
+                ]
+            },
+            {
+                name: 'keep a quoted empty cell as a complete record but ignore blank lines',
+                input: '""\r\n\r\nx\n""',
+                columns: 'col1',
+                expected: [{ col1: '' }, { col1: 'x' }, { col1: '' }]
+            }
+        ].forEach(function (testCase) {
+            it('should ' + testCase.name, async function () {
+                const flow = [
+                    {
+                        id: "n1", type: "csv", spec: "rfc", multi: "mult", wires: [["n2"]],
+                        include_empty_strings: true, include_null_values: true
+                    },
+                    { id: "n2", type: "helper" }
+                ];
+                await helper.load(csvNode, flow);
+                const msg = await new Promise(resolve => {
+                    helper.getNode("n2").once("input", resolve);
+                    helper.getNode("n1").receive({ payload: testCase.input });
+                });
+                msg.should.have.property('columns', testCase.columns);
+                msg.should.have.property('payload', testCase.expected);
+            });
+        });
+
         it('should allow blank strings in the input if selected', async function () {
             const flow = [{ id: "n1", type: "csv", spec: "rfc", temp: "a,b,c,d,e,f,g", include_empty_strings: true, wires: [["n2"]] },
             { id: "n2", type: "helper" }];
